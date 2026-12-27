@@ -2111,6 +2111,8 @@ const CARD_DEFAULT_TYPE = {
 const PAY_KINDS = ["クレカ", "ANA Pay", "ANA積立", "PayPay", "現金", "振込", "家賃", "支出その他"];
 const INCOME_KINDS = ["給与", "経費", "収入その他"];
 const isMile = c => c.method === "JALマイル";
+// 平均から外す記録。2026年8月分は8月までの合算のため、指定がなければ除外
+const isMileNoAvg = c => c.noAvg != null ? !!c.noAvg : c.month === "2026-08";
 // 入力画面の「収入」区分に並べる項目（JALマイルは金額の集計に含めず、常に表示）
 const INCOME_FORM_KINDS = ["給与", "経費", "JALマイル", "収入その他"];
 const isIncomeForm = c => INCOME_FORM_KINDS.includes(c.method);
@@ -3731,7 +3733,9 @@ function App() {
       type: t
     })),
     style: cardChip(cardForm.type === t, t === "プラチナ" ? "#546e7a" : t === "ゴールド" ? "#c9a84c" : "#7986cb")
-  }, t)))), NOTE_KINDS.includes(cardForm.method) && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, t)))), isMile(cardForm) && React.createElement("label", { style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "#455a64", marginBottom: "10px" } },
+    React.createElement("input", { type: "checkbox", checked: isMileNoAvg(cardForm), onChange: e => setCardForm(p => ({ ...p, noAvg: e.target.checked })) }),
+    "月別平均の計算に含めない（合算の記録など）"), NOTE_KINDS.includes(cardForm.method) && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "11px",
       fontWeight: "600",
@@ -4273,9 +4277,13 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       const platSum = sum(plat, v => v);
       const addon = sum(plat, v => Math.floor(v / 100) * 2);
       const period = cum ? "累計" : `${fy}/9〜${fy + 1}/8`;
+      const miles = cardList.filter(c => isMile(c) && inRange(c.month) && !isMileNoAvg(c) && Number(c.amount) > 0);
+      const mileMonthCount = new Set(miles.map(c => c.month)).size;
+      const mileSum = sum(miles, c => c.amount);
       const rows = [
       ["クレカ決済合計", y(credit)],
       ["JAL合計額", y(fareOf(hit(() => true)))],
+      ["月別獲得JALマイル平均", mileMonthCount ? `${Math.round(mileSum / mileMonthCount).toLocaleString()}マイル` : "—", mileMonthCount ? `${mileSum.toLocaleString()}マイル ÷ ${mileMonthCount}か月` : "対象の記録がありません"],
       ["ANA決済合計額", y(anaSum)],
       ["JAL経費", y(fareOf(hit(f => f.expenseType === "expense")))],
       ["JAL実費", y(fareOf(hit(f => f.expenseType === "personal")))],
@@ -4303,12 +4311,12 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       style: { width: "100%", borderCollapse: "collapse" }
     }, /*#__PURE__*/React.createElement("tbody", null, rows.map(([label, value, note, hot], i) => React.createElement("tr", { key: label, style: { borderTop: i ? "1px solid #eceff1" : "none" } }, React.createElement("td", { style: { padding: "7px 0" } },
       React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", height: "22px", whiteSpace: "nowrap" } },
-        React.createElement("span", { style: { fontSize: label.length > 13 ? "11px" : "12px", fontWeight: 700, color: "#37474f" } }, "①②③④⑤⑥⑦⑧⑨⑩⑪"[i] + " " + label),
+        React.createElement("span", { style: { fontSize: label.length > 13 ? "11px" : "12px", fontWeight: 700, color: "#37474f" } }, "①②③④⑤⑥⑦⑧⑨⑩⑪⑫"[i] + " " + label),
         React.createElement("span", { style: { fontSize: value.length > 14 ? "11px" : value.length > 11 ? "13px" : "15px", fontWeight: 700, color: hot ? "#ffeb3b" : "#1a1a2e", background: hot ? "#37474f" : "transparent", borderRadius: "6px", padding: hot ? "0 6px" : 0 } }, value)),
       note && React.createElement("div", { style: { fontSize: "9px", lineHeight: "12px", height: "24px", overflow: "hidden", color: "#90a4ae" } }, note))))))),
     React.createElement("div", { style: { fontSize: "10px", color: "#78909c", marginTop: "6px", lineHeight: 1.6 } },
-      "※当年の⑥⑦は、プラチナカードの年度（9月〜翌年8月）で集計します。今年のタブは今月が含まれる年度です。⑥が42万円を超えると黄色で強調します。累計は表示年の12月末までです。", React.createElement("br"),
-      "※⑦は⑥の決済のアドオンマイル（100円＝2マイル）分の目安です。実際のLSPはカード決済の合算2,000マイルごとに5LSPです。"));
+      "※当年の⑦⑧は、プラチナカードの年度（9月〜翌年8月）で集計します。今年のタブは今月が含まれる年度です。⑦が42万円を超えると黄色で強調します。累計は表示年の12月末までです。", React.createElement("br"),
+      "※⑧は⑦の決済のアドオンマイル（100円＝2マイル）分の目安です。実際のLSPはカード決済の合算2,000マイルごとに5LSPです。"));
   })());
   const lspCharts = lspHasData && /*#__PURE__*/React.createElement("div", {
     style: {
@@ -4517,11 +4525,12 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       borderBottom: "1px solid #f0f0f0",
       fontSize: "13px",
       cursor: "pointer",
-      background: editCardId === c.id ? "#f3f6fb" : "#fff"
+      background: isMile(c) ? editCardId === c.id ? "#a80000" : "#cc0000" : editCardId === c.id ? "#f3f6fb" : "#fff",
+      color: isMile(c) ? "#fff" : void 0
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {
-      color: isMile(c) ? "#8e1b3a" : isIncome(c) ? "#1565c0" : "#cc0000",
+      color: isMile(c) ? "#fff" : isIncome(c) ? "#1565c0" : "#cc0000",
       fontWeight: "600",
       minWidth: "64px"
     }
@@ -4532,7 +4541,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {
-      color: cardColor(payKey(c)),
+      color: isMile(c) ? "#fff" : cardColor(payKey(c)),
       background: "#1a1a2e",
       padding: "2px 8px",
       borderRadius: "6px"
@@ -5106,7 +5115,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     onBlur: e => saveLspPrice(normLspPrice({ ...lspPrice, [key]: e.target.value })),
     style: { width: "150px", padding: "8px", fontSize: "16px", borderRadius: "10px", border: "1.5px solid #607d8b", background: "#fff", color: "#37474f", boxSizing: "border-box" }
   }));
-  const lspPriceItem = settingItem("LSP単価の設定", "収支シートの単価表（⑪）で使う月額です。IIJmioは開始月以降で、JALモバイル（IIJmio、または区分前のJALモバイル）の確定LSPがある月を1か月分として数えます。", /*#__PURE__*/React.createElement("div", null, priceInput("IIJmio 月額（円）", "iij", "number"), priceInput("IIJmio 開始月", "iijFrom", "month"), priceInput("Wellness Travel 1LSP（円）", "wellness", "number")));
+  const lspPriceItem = settingItem("LSP単価の設定", "収支シートの単価表（⑫）で使う月額です。IIJmioは開始月以降で、JALモバイル（IIJmio、または区分前のJALモバイル）の確定LSPがある月を1か月分として数えます。", /*#__PURE__*/React.createElement("div", null, priceInput("IIJmio 月額（円）", "iij", "number"), priceInput("IIJmio 開始月", "iijFrom", "month"), priceInput("Wellness Travel 1LSP（円）", "wellness", "number")));
   const tsumiBtn = (label, off) => /*#__PURE__*/React.createElement("button", {
     key: label,
     onClick: () => saveTsumiCfg({ ...tsumiCfg, off }),
@@ -7253,7 +7262,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       fontWeight: "600",
       cursor: "pointer"
     }
-  }, "🗑️ このLSPを削除")))), sheet === "JAL" && /*#__PURE__*/React.createElement(React.Fragment, null, pieSection, (yearFlights.length > 0 || yearLspShown.length > 0 || yearBonuses.length > 0) && /*#__PURE__*/React.createElement("div", {
+  }, "🗑️ このLSPを削除")))), sheet === "JAL" && /*#__PURE__*/React.createElement(React.Fragment, null, lspCharts, (yearFlights.length > 0 || yearLspShown.length > 0 || yearBonuses.length > 0) && /*#__PURE__*/React.createElement("div", {
     style: {
       background: "#fff",
       borderRadius: "12px",
@@ -7794,7 +7803,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
   }, "+", b.lsp, " LSP"), b.auto ? /*#__PURE__*/React.createElement("span", { style: { fontSize: "11px", opacity: 0.75 } }, "自動") : /*#__PURE__*/React.createElement("button", {
     onClick: () => handleLspEdit(b),
     style: iconBtn
-  }, "✏"))), !collapsed.lsp && collapseBtn("lsp", "▲ 生活系LSPの詳細を折りたたむ"))), lspCharts, flights.length === 0 && !showForm && /*#__PURE__*/React.createElement("div", {
+  }, "✏"))), !collapsed.lsp && collapseBtn("lsp", "▲ 生活系LSPの詳細を折りたたむ"))), pieSection, flights.length === 0 && !showForm && /*#__PURE__*/React.createElement("div", {
     style: {
       textAlign: "center",
       padding: "48px 16px",
