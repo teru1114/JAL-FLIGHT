@@ -1918,8 +1918,8 @@ const ANA_BLUE = "#2e4c8d";
 const HEADER_BG = {
   "JAL": "linear-gradient(180deg,#cc0000 0%,#990000 100%)",
   "ANA": "linear-gradient(180deg," + ANA_BLUE + " 0%,#1c3166 100%)",
-  "収支": "linear-gradient(180deg,#7d2646 0,rgba(125,38,70,0) 48px),linear-gradient(100deg,#cc0000 10%," + ANA_BLUE + " 90%)",
-  "設定": "linear-gradient(180deg,#546e7a 0%,#37474f 100%)"
+  "収支": "linear-gradient(180deg,#7d2646 0,#7d2646 calc(env(safe-area-inset-top, 0px) + 16px),rgba(125,38,70,0) calc(env(safe-area-inset-top, 0px) + 130px)),linear-gradient(100deg,#cc0000 10%," + ANA_BLUE + " 90%)",
+  "設定": "linear-gradient(180deg,#455a64 0,#455a64 calc(env(safe-area-inset-top, 0px) + 16px),rgba(69,90,100,0) calc(env(safe-area-inset-top, 0px) + 130px)),linear-gradient(180deg,#546e7a 0%,#37474f 100%)"
 };
 const isFlightLsp = b => b.auto || isAdjLsp(b); // 搭乗LSPとして数えるもの
 const isEstLsp = b => !!b.estimated || !!(b.cat && b.cat.includes("【推定】"));
