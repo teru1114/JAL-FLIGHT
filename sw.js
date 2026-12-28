@@ -1,4 +1,4 @@
-const CACHE = "jal-flight-log-v73";
+const CACHE = "jal-flight-log-v75";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icon-180.png", "./icon-512.png"];
 
 self.addEventListener("install", e => {

@@ -2096,6 +2096,7 @@ const CARD_LINE_COLORS = {
   "ANA Pay": "#0288d1",
   "ANA積立": "#5d4037",
   "JALマイル": "#8e1b3a",
+  "JALマイル使用": "#8e1b3a",
   "現金": "#2e7d32"
 };
 // クレカ名ごとの初期選択種別
@@ -2108,23 +2109,40 @@ const CARD_DEFAULT_TYPE = {
 // 決済方法（クレカは月単位、PayPay・現金は日単位で記録）
 // 支出（クレカは月単位、それ以外は日単位）と収入
 // 「その他」は支出・収入で区別するため内部値を「支出その他」「収入その他」とし、表示は「その他」
-const PAY_KINDS = ["クレカ", "ANA Pay", "ANA積立", "PayPay", "現金", "振込", "家賃", "支出その他"];
+const PAY_KINDS = ["クレカ", "ANA Pay", "ANA積立", "PayPay", "現金", "振込", "家賃", "JALマイル使用", "支出その他"];
 const INCOME_KINDS = ["給与", "経費", "収入その他"];
 const isMile = c => c.method === "JALマイル";
-// 平均から外す記録。2026年8月分は8月までの合算のため、指定がなければ除外
-const isMileNoAvg = c => c.noAvg != null ? !!c.noAvg : c.month === "2026-08";
+const isMileUse = c => c.method === "JALマイル使用";
+// JALマイルは月末時点の残高を記録する（bal付き）。旧形式は2026年8月分までが残高、以降は月の獲得数。
+function mileLedger(list) {
+  const map = new Map();
+  const idx = m => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
+  const uses = list.filter(c => isMileUse(c) && c.month);
+  let bal = null, lastMonth = "";
+  list.filter(c => isMile(c) && c.month && Number(c.amount) > 0).sort((a, b) => a.month.localeCompare(b.month)).forEach(c => {
+    const n = Number(c.amount);
+    // 前回の残高記録より後、今回の月までに使ったマイル
+    const used = uses.filter(u => u.month > lastMonth && u.month <= c.month).reduce((s, u) => s + (Number(u.amount) || 0), 0);
+    const next = c.bal || c.month <= "2026-08" || bal === null ? n : bal + n - used;
+    map.set(c.id, { bal: next, gain: bal === null ? null : next - bal + used, gap: bal === null ? 0 : idx(c.month) - idx(lastMonth) });
+    bal = next;
+    lastMonth = c.month;
+  });
+  return map;
+}
+const signed = n => (n >= 0 ? "+" : "") + n.toLocaleString();
 // 入力画面の「収入」区分に並べる項目（JALマイルは金額の集計に含めず、常に表示）
 const INCOME_FORM_KINDS = ["給与", "経費", "JALマイル", "収入その他"];
 const isIncomeForm = c => INCOME_FORM_KINDS.includes(c.method);
 const kindLabel = m => m === "支出その他" || m === "収入その他" ? "その他" : m;
 const NOTE_KINDS = ["支出その他", "収入その他"];
 // 月単位で入力する項目（クレカ＝翌月、給与・経費＝当月が初期値）
-const MONTHLY_KINDS = ["クレカ", "給与", "経費", "JALマイル", "家賃", "ANA Pay", "ANA積立"];
+const MONTHLY_KINDS = ["クレカ", "給与", "経費", "JALマイル", "JALマイル使用", "家賃", "ANA Pay", "ANA積立"];
 const isIncome = c => INCOME_KINDS.includes(c.method);
 // ANA Payはデポジット型（チャージ時に支出済み）のため、支出・収支の使用額には含めない
 const isDeposit = c => c.method === "ANA Pay";
 const isTsumi = c => c.method === "ANA積立";
-const isSpend = c => !isIncome(c) && !isDeposit(c) && !isTsumi(c) && !isMile(c);
+const isSpend = c => !isIncome(c) && !isDeposit(c) && !isTsumi(c) && !isMile(c) && !isMileUse(c);
 // 選択時に自動入力する金額
 const PAY_DEFAULT_AMOUNT = {
   "家賃": 139500
@@ -3526,6 +3544,17 @@ function App() {
   }, /*#__PURE__*/React.createElement("tbody", null, hdrRow("国内線", domStats, false), hdrRow("国際線", intlStats, false, intlStats.adjF > 0 ? `うち海外搭乗調整 ${intlStats.adjF} LSP` : null), hdrRow("合計", totalStats, true))));
   // ===== クレカ決済記録（年別） =====
   const netList = splitTsumi(cardList);
+  const mileMap = mileLedger(cardList);
+  // プラチナは9月〜翌年8月。今年は今日、過去年は12/31、未来年は1/1が入る期間
+  const PLAT_LIMIT = 420000;
+  const platInfo = cum => {
+    const now = new Date(), ty = Number(currentYear);
+    const fy = ty === now.getFullYear() ? (now.getMonth() >= 8 ? ty : ty - 1) : ty < now.getFullYear() ? ty : ty - 1;
+    const inPlat = d => !!d && (cum ? d.slice(0, 4) <= currentYear : d.slice(0, 7) >= `${fy}-09` && d.slice(0, 7) <= `${fy + 1}-08`);
+    const plat = [...allFlights.filter(f => f.payMethod === "プラチナ" && !isEstFlight(f) && inPlat(f.date)).map(f => Number(f.fare) || 0), ...allLspList.filter(b => (b.cat || "").replace("【推定】", "") === PLAT_LSP_CAT && !isEstLsp(b) && inPlat(b.date)).map(b => Number(b.amount) || 0)];
+    return { fy, plat, platSum: plat.reduce((s, v) => s + v, 0) };
+  };
+  const platHot = platInfo(false).platSum > PLAT_LIMIT;
   const yearCards = netList.filter(c => c.month && c.month.startsWith(currentYear)).sort((a, b) => (a.date || a.month).localeCompare(b.date || b.month));
   const openCardForm = c => {
     // 一覧の行は積立を引いた金額なので、編集は保存されている元の記録で行う
@@ -3536,7 +3565,7 @@ function App() {
         note: c.note || "",
         date: c.date || "",
         month: c.month,
-        amount: c.amount != null && c.amount !== "" ? String(c.amount) : "",
+        amount: isMile(c) && mileMap.get(c.id) ? String(mileMap.get(c.id).bal) : c.amount != null && c.amount !== "" ? String(c.amount) : "",
         card: c.card,
         type: c.type
       });
@@ -3559,7 +3588,7 @@ function App() {
     ...p,
     method: m,
     ...payDefaultDate(m),
-    amount: PAY_DEFAULT_AMOUNT[m] != null ? String(PAY_DEFAULT_AMOUNT[m]) : isMile({ method: m }) || isMile(p) ? "" : p.amount
+    amount: PAY_DEFAULT_AMOUNT[m] != null ? String(PAY_DEFAULT_AMOUNT[m]) : isMile({ method: m }) || isMile(p) || isMileUse({ method: m }) || isMileUse(p) ? "" : p.amount
   });
   const cardFormMonthly = MONTHLY_KINDS.includes(cardForm.method);
   // ANA Payの12月：〜12/15分と12月の支払い額から、12/16以降分（翌年1月分）を自動計算
@@ -3598,6 +3627,7 @@ function App() {
     const e = {
       ...cardForm,
       note: NOTE_KINDS.includes(cardForm.method) ? cardForm.note || "" : "",
+      ...(isMile(cardForm) ? { bal: true } : {}),
       month: isCard ? cardForm.month : cardForm.date.slice(0, 7),
       date: isCard ? "" : cardForm.date,
       amount: Number(cardForm.amount) || 0,
@@ -3733,9 +3763,7 @@ function App() {
       type: t
     })),
     style: cardChip(cardForm.type === t, t === "プラチナ" ? "#546e7a" : t === "ゴールド" ? "#c9a84c" : "#7986cb")
-  }, t)))), isMile(cardForm) && React.createElement("label", { style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "#455a64", marginBottom: "10px" } },
-    React.createElement("input", { type: "checkbox", checked: isMileNoAvg(cardForm), onChange: e => setCardForm(p => ({ ...p, noAvg: e.target.checked })) }),
-    "月別平均の計算に含めない（合算の記録など）"), NOTE_KINDS.includes(cardForm.method) && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, t)))), NOTE_KINDS.includes(cardForm.method) && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "11px",
       fontWeight: "600",
@@ -3818,7 +3846,7 @@ function App() {
       color: "#666",
       marginBottom: "4px"
     }
-  }, isMile(cardForm) ? "マイル数" : "金額（円）"), /*#__PURE__*/React.createElement("input", {
+  }, isMile(cardForm) ? "月末時点のマイル数" : isMileUse(cardForm) ? "使ったマイル数" : "金額（円）"), /*#__PURE__*/React.createElement("input", {
     type: "number",
     inputMode: "numeric",
     value: cardForm.amount,
@@ -4269,17 +4297,12 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       const fareOf = a => sum(a, x => Number(x.fare) || 0);
       const credit = sum(cardList.filter(c => c.month && inRange(c.month) && isCredit(c)), amt);
       const anaSum = sum(netList.filter(c => c.month && (isCredit(c) && c.card === "ANA" ? inRange(anaCardMonth(c.month)) : isDeposit(c) && inRange(c.month))), c => amt(c) + (c.tsumi && tsumiEligible(tsumiCfg, c.month) ? c.tsumi : 0));
-      // プラチナは9月〜翌年8月。今年は今日、過去年は12/31、未来年は1/1が入る期間
-      const now = new Date(), ty = Number(currentYear);
-      const fy = ty === now.getFullYear() ? (now.getMonth() >= 8 ? ty : ty - 1) : ty < now.getFullYear() ? ty : ty - 1;
-      const inPlat = d => !!d && (cum ? inRange(d) : d.slice(0, 7) >= `${fy}-09` && d.slice(0, 7) <= `${fy + 1}-08`);
-      const plat = [...allFlights.filter(f => f.payMethod === "プラチナ" && !isEstFlight(f) && inPlat(f.date)).map(f => Number(f.fare) || 0), ...allLspList.filter(b => (b.cat || "").replace("【推定】", "") === PLAT_LSP_CAT && !isEstLsp(b) && inPlat(b.date)).map(b => Number(b.amount) || 0)];
-      const platSum = sum(plat, v => v);
+      const { fy, plat, platSum } = platInfo(cum);
       const addon = sum(plat, v => Math.floor(v / 100) * 2);
       const period = cum ? "累計" : `${fy}/9〜${fy + 1}/8`;
-      const miles = cardList.filter(c => isMile(c) && inRange(c.month) && !isMileNoAvg(c) && Number(c.amount) > 0);
-      const mileMonthCount = new Set(miles.map(c => c.month)).size;
-      const mileSum = sum(miles, c => c.amount);
+      const miles = cardList.filter(c => isMile(c) && inRange(c.month)).map(c => mileMap.get(c.id)).filter(m => m && m.gain !== null);
+      const mileMonthCount = sum(miles, m => m.gap);
+      const mileSum = sum(miles, m => m.gain);
       const rows = [
       ["クレカ決済合計", y(credit)],
       ["JAL合計額", y(fareOf(hit(() => true)))],
@@ -4287,7 +4310,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       ["ANA決済合計額", y(anaSum)],
       ["JAL経費", y(fareOf(hit(f => f.expenseType === "expense")))],
       ["JAL実費", y(fareOf(hit(f => f.expenseType === "personal")))],
-      ["JAL搭乗プラチナカード決済", y(platSum), `対象期間：${period}`, !cum && platSum > 420000],
+      ["JAL搭乗プラチナカード決済", y(platSum), `対象期間：${period}`, !cum && platSum > PLAT_LIMIT],
       ["アドオンマイル獲得LSP", `${Math.floor(addon / 400)} LSP`, `${period}・${addon.toLocaleString()}マイル（400マイル＝1LSP）`],
       ["実費の国内線 搭乗単価", per(domFare, dom.length, "回"), dom.length ? `${y(domFare)} ÷ ${dom.length}回（${per(domFare, domLsp, "LSP")}）` : "実費の国内線の搭乗がありません"],
       ["実費LSP単価", card > 0 ? per(card - expense, cardLsp, "LSP") : "—", `（JALカード ${y(card)} − 経費）÷ ${cardLsp} LSP`],
@@ -4408,7 +4431,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
   ["kind", "card", "type"].forEach(k => { if (!cardViewOpts[k].includes(cv[k])) cv[k] = "all"; });
   const cardRows = cardBase.filter(c => (cv.kind === "all" || (c.method || "クレカ") === cv.kind) && (cv.card === "all" || isCreditRow(c) && c.card === cv.card) && (cv.type === "all" || isCreditRow(c) && c.type === cv.type));
   if (cv.sort === "new") cardRows.reverse();
-  if (cv.sort === "big" || cv.sort === "small") cardRows.sort((a, b) => (cv.sort === "big" ? -1 : 1) * ((Number(a.amount) || 0) - (Number(b.amount) || 0)));
+  if (cv.sort === "big" || cv.sort === "small") cardRows.sort((a, b) => (cv.sort === "big" ? -1 : 1) * ((mileMap.get(a.id)?.bal ?? (Number(a.amount) || 0)) - (mileMap.get(b.id)?.bal ?? (Number(b.amount) || 0))));
   const cardViewRow = (title, key, opts) => React.createElement("div", { style: { display: "flex", gap: "6px", alignItems: "flex-start", marginBottom: "6px" } },
     React.createElement("span", { style: { fontSize: "11px", fontWeight: "700", color: "#666", width: "52px", flexShrink: 0, paddingTop: "6px" } }, title),
     React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "5px" } }, opts.map(([v, label]) => React.createElement("button", {
@@ -4417,18 +4440,24 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       style: { border: "1.5px solid " + (cv[key] === v ? "#3949ab" : "#cfd8dc"), background: cv[key] === v ? "#3949ab" : "#fff", color: cv[key] === v ? "#fff" : "#607d8b", borderRadius: "14px", padding: "4px 10px", fontSize: "12px", fontWeight: "600", fontFamily: "inherit" }
     }, label))));
   const withAll = (list, label) => [["all", "すべて"], ...list.map(v => [v, label(v)])];
-  const rowsYen = cardRows.filter(c => !isMile(c) && !isTsumi(c) && !isIncome(c)).reduce((s, c) => s + (Number(c.amount) || 0), 0);
-  const rowsMile = cardRows.filter(isMile).reduce((s, c) => s + (Number(c.amount) || 0), 0);
+  const rowsYen = cardRows.filter(c => !isMile(c) && !isMileUse(c) && !isTsumi(c) && !isIncome(c)).reduce((s, c) => s + (Number(c.amount) || 0), 0);
+  const rowsMile = cardRows.filter(isMile).reduce((s, c) => s + (mileMap.get(c.id)?.gain || 0), 0);
   const cardViewPanel = hasCards && !collapsed.card && React.createElement("div", { style: { padding: "10px 16px", background: "#f7f8fc", borderTop: "1px solid #c5cae9" } },
     cardViewRow("項目", "kind", withAll(cardViewOpts.kind, kindLabel)),
     cardViewRow("カード", "card", withAll(cardViewOpts.card, keyLabel)),
     cardViewRow("種別", "type", withAll(cardViewOpts.type, v => v)),
     cardViewRow("並び順", "sort", [["old", "古い順"], ["new", "新しい順"], ["big", "多い順"], ["small", "少ない順"]]),
-    React.createElement("div", { style: { fontSize: "12px", color: "#455a64", textAlign: "right" } }, `${cardRows.length}件　支出 ¥${rowsYen.toLocaleString()}`, rowsMile > 0 && `　${rowsMile.toLocaleString()}マイル`));
+    React.createElement("div", { style: { fontSize: "12px", color: "#455a64", textAlign: "right" } }, `${cardRows.length}件　支出 ¥${rowsYen.toLocaleString()}`, rowsMile !== 0 && `　獲得 ${signed(rowsMile)}マイル`));
   // JALマイルの月別グラフ（月ごと／月末の累計）
-  const mileMonths = Array.from({ length: 12 }, (_, i) => monthSum(i, isMile));
+  const mileMonths = Array.from({ length: 12 }, (_, i) => yearCards.filter(c => isMile(c) && Number(c.month.slice(5, 7)) === i + 1).reduce((s, c) => s + (mileMap.get(c.id)?.gain || 0), 0));
   const mileTotal = mileMonths.reduce((s, v) => s + v, 0);
-  const mileValues = mileMode === "month" ? mileMonths : mileMonths.map((v, i) => mileMonths.slice(0, i + 1).reduce((s, x) => s + x, 0));
+  const lastMileMonth = Math.max(0, ...yearCards.filter(isMile).map(c => Number(c.month.slice(5, 7))));
+  const mileEnd = i => {
+    const key = `${currentYear}-${String(i + 1).padStart(2, "0")}`;
+    const found = cardList.filter(c => isMile(c) && c.month <= key && mileMap.has(c.id)).sort((a, b) => a.month.localeCompare(b.month));
+    return found.length ? mileMap.get(found[found.length - 1].id).bal : 0;
+  };
+  const mileValues = mileMode === "month" ? mileMonths.map(v => Math.max(0, v)) : mileMonths.map((v, i) => i < lastMileMonth ? mileEnd(i) : 0);
   const mileChart = yearCards.some(isMile) && React.createElement("div", { style: { padding: "12px 16px", borderTop: "1px solid #c5cae9" } },
     React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "6px" } },
       React.createElement("span", { style: { fontSize: "13px", fontWeight: "700", color: "#333" } }, `${currentYear}年 JALマイル`),
@@ -4440,8 +4469,8 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       key: `mile-${currentYear}`,
       scrollKey: `mile-${currentYear}`,
       items: mileMonths.map((v, i) => ({ label: String(i + 1), year: Number(currentYear), first: i === 0 })),
-      series: [{ name: mileMode === "month" ? "月の獲得マイル" : "月末の累計マイル", color: "#8e1b3a", values: mileValues }],
-      footer: `${currentYear}年の合計 ${mileTotal.toLocaleString()}マイル`
+      series: [{ name: mileMode === "month" ? "月の獲得マイル" : "月末時点のマイル", color: "#8e1b3a", values: mileValues }],
+      footer: `${currentYear}年の獲得 ${signed(mileTotal)}マイル`
     }));
   const cardSection = hasCards && /*#__PURE__*/React.createElement("div", {
     id: "sec-card",
@@ -4525,12 +4554,12 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       borderBottom: "1px solid #f0f0f0",
       fontSize: "13px",
       cursor: "pointer",
-      background: isMile(c) ? editCardId === c.id ? "#a80000" : "#cc0000" : editCardId === c.id ? "#f3f6fb" : "#fff",
-      color: isMile(c) ? "#fff" : void 0
+      background: isMile(c) || isMileUse(c) ? editCardId === c.id ? "#a80000" : "#cc0000" : editCardId === c.id ? "#f3f6fb" : "#fff",
+      color: isMile(c) || isMileUse(c) ? "#fff" : void 0
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {
-      color: isMile(c) ? "#fff" : isIncome(c) ? "#1565c0" : "#cc0000",
+      color: isMile(c) || isMileUse(c) ? "#fff" : isIncome(c) ? "#1565c0" : "#cc0000",
       fontWeight: "600",
       minWidth: "64px"
     }
@@ -4541,7 +4570,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {
-      color: isMile(c) ? "#fff" : cardColor(payKey(c)),
+      color: isMile(c) || isMileUse(c) ? "#fff" : cardColor(payKey(c)),
       background: "#1a1a2e",
       padding: "2px 8px",
       borderRadius: "6px"
@@ -4560,7 +4589,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       textAlign: "right",
       color: isIncome(c) ? "#00897b" : "inherit"
     }
-  }, c.amount ? isMile(c) ? `${Number(c.amount).toLocaleString()}マイル` : `${isIncome(c) ? "+" : ""}¥${Number(c.amount).toLocaleString()}` : "—"), /*#__PURE__*/React.createElement("span", {
+  }, c.amount ? isMileUse(c) ? `-${Number(c.amount).toLocaleString()}マイル` : isMile(c) ? `${(mileMap.get(c.id)?.bal ?? Number(c.amount)).toLocaleString()}マイル${mileMap.get(c.id)?.gain != null ? `（${signed(mileMap.get(c.id).gain)}）` : ""}` : `${isIncome(c) ? "+" : ""}¥${Number(c.amount).toLocaleString()}` : "—"), /*#__PURE__*/React.createElement("span", {
     style: {
       visibility: payKey(c) === c.card && (c.method || "クレカ") === "クレカ" ? "visible" : "hidden",
       fontSize: "11px",
@@ -6258,7 +6287,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
         gridTemplateColumns: "1fr 1fr",
         gap: "8px 16px"
       }
-    }, React.createElement(Stat, { label: "クレカ決済合計", value: yen(yearCreditTotal), accent: "#cfd8dc" }), React.createElement(Stat, { label: "JAL便決済合計額", value: yen(yearFare) }), /*#__PURE__*/React.createElement(Stat, {
+    }, React.createElement(Stat, { label: "クレカ決済合計", value: yen(yearCreditTotal), accent: "#cfd8dc" }), React.createElement(Stat, { label: "JAL便決済合計額", value: platHot ? React.createElement("span", { style: { color: "#ffeb3b" } }, yen(yearFare)) : yen(yearFare) }), /*#__PURE__*/React.createElement(Stat, {
       label: "ANA決済合計",
       value: /*#__PURE__*/React.createElement("div", {
         style: { height: "39px", whiteSpace: "nowrap" }
