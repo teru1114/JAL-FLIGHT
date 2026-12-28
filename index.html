@@ -2143,7 +2143,7 @@ const signed = n => (n >= 0 ? "+" : "") + n.toLocaleString();
 // 入力画面の「収入」区分に並べる項目（JALマイルは金額の集計に含めず、常に表示）
 const INCOME_FORM_KINDS = ["給与", "経費", "JALマイル", "ANAマイル", "収入その他"];
 const isIncomeForm = c => INCOME_FORM_KINDS.includes(c.method);
-const kindLabel = m => m === "支出その他" || m === "収入その他" ? "その他" : m;
+const kindLabel = m => m === "支出その他" || m === "収入その他" ? "その他" : m.replace("マイル使用", "マイル消費");
 const NOTE_KINDS = ["支出その他", "収入その他"];
 // 月単位で入力する項目（クレカ＝翌月、給与・経費＝当月が初期値）
 const MONTHLY_KINDS = ["クレカ", "給与", "経費", "家賃", "ANA Pay", "ANA積立"];
@@ -2179,6 +2179,10 @@ const payDefaultDate = m => m === "クレカ" || m === "ANA積立" ? {
   month: TODAY_LOCAL.slice(0, 7),
   date: TODAY_LOCAL
 };
+const MILE_USES = ["特典航空券", "ポイント交換", "その他"];
+const MILE_CABINS = ["ファースト", "ビジネス", "プレエコ", "エコノミー"];
+// 消費用途の表示用まとめ
+const useText = c => isUse(c) && c.use ? [c.use, c.use === "特典航空券" && c.cabin, c.use === "特典航空券" && c.rideDate && `搭乗 ${c.rideDate.replace(/-/g, "/")}`, c.detail].filter(Boolean).join("・") : "";
 const emptyCard = {
   method: "クレカ",
   note: "",
@@ -3576,6 +3580,10 @@ function App() {
         date: c.date || (isAnyMile(c) ? `${c.month}-${String(new Date(Number(c.month.slice(0, 4)), Number(c.month.slice(5, 7)), 0).getDate()).padStart(2, "0")}` : ""),
         value: c.value || "",
         cost: c.cost || "",
+        use: c.use || "",
+        cabin: c.cabin || "",
+        rideDate: c.rideDate || "",
+        detail: c.detail || "",
         month: c.month,
         amount: isMile(c) && mileMap.get(c.id) ? String(mileMap.get(c.id).bal) : c.amount != null && c.amount !== "" ? String(c.amount) : "",
         card: c.card,
@@ -3646,7 +3654,8 @@ function App() {
       id: editCardId || Date.now().toString()
     };
     delete e.decEarly;
-    if (!isUse(e)) { delete e.value; delete e.cost; }
+    if (!isUse(e)) { delete e.value; delete e.cost; delete e.use; delete e.detail; }
+    if (e.use !== "特典航空券") { delete e.cabin; delete e.rideDate; }
     delete e.decTotal;
     const u = editCardId ? cardList.map(c => c.id === editCardId ? e : c) : [...cardList, e];
     saveCards(u);
@@ -3723,7 +3732,7 @@ function App() {
   }, isIncomeForm(cardForm) ? "収入の項目" : "支出の項目"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
-      gridTemplateColumns: "repeat(5, 1fr)",
+      gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
       gap: "6px",
       marginBottom: "10px"
     }
@@ -3731,8 +3740,8 @@ function App() {
     key: m,
     type: "button",
     onClick: () => selectPayKind(m),
-    style: cardChip(cardForm.method === m, CARD_LINE_COLORS[m] || "#3949ab")
-  }, kindLabel(m)))), cardForm.method === "クレカ" && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: { ...cardChip(cardForm.method === m, CARD_LINE_COLORS[m] || "#3949ab"), minWidth: 0, minHeight: "44px", whiteSpace: "pre-line", lineHeight: 1.3, padding: "6px 2px" }
+  }, kindLabel(m).replace(/^(JAL|ANA)(?=マイル)/, "$1\n")))), cardForm.method === "クレカ" && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "11px",
       fontWeight: "600",
@@ -3776,10 +3785,7 @@ function App() {
       type: t
     })),
     style: cardChip(cardForm.type === t, t === "プラチナ" ? "#546e7a" : t === "ゴールド" ? "#c9a84c" : "#7986cb")
-  }, t)))), isUse(cardForm) && React.createElement("div", { style: { marginBottom: "10px" } },
-    [["value", "現金換算額（円）"], ["cost", "燃油サーチャージ等の実費（円）"]].map(([k, label]) => React.createElement("label", { key: k, style: { display: "block", fontSize: "12px", fontWeight: 700, color: "#455a64", marginBottom: "8px" } }, label,
-      React.createElement("input", { type: "number", inputMode: "numeric", min: "0", value: cardForm[k] || "", onChange: e => setCardForm(p => ({ ...p, [k]: e.target.value })), style: { display: "block", width: "100%", boxSizing: "border-box", marginTop: "4px", padding: "10px", fontSize: "16px", borderRadius: "10px", border: "1.5px solid #607d8b", background: "#fff", color: "#37474f" } }))),
-    React.createElement("div", { style: { fontSize: "13px", fontWeight: 700, color: "#37474f" } }, yenPerMile(cardForm) === null ? "1マイルあたり —" : `1マイルあたり ${yenPerMile(cardForm).toFixed(2)}円`)), NOTE_KINDS.includes(cardForm.method) && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, t)))), NOTE_KINDS.includes(cardForm.method) && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "11px",
       fontWeight: "600",
@@ -3862,7 +3868,7 @@ function App() {
       color: "#666",
       marginBottom: "4px"
     }
-  }, isMile(cardForm) ? "月末時点のマイル数" : isUse(cardForm) ? "使ったマイル数" : isAnaMile(cardForm) ? "獲得マイル数" : "金額（円）"), /*#__PURE__*/React.createElement("input", {
+  }, isMile(cardForm) ? "月末時点のマイル数" : isUse(cardForm) ? "消費したマイル数" : isAnaMile(cardForm) ? "獲得マイル数" : "金額（円）"), /*#__PURE__*/React.createElement("input", {
     type: "number",
     inputMode: "numeric",
     value: cardForm.amount,
@@ -3875,7 +3881,28 @@ function App() {
       ...inputStyle,
       marginBottom: "10px"
     }
-  })), /*#__PURE__*/React.createElement("div", {
+  })), isUse(cardForm) && React.createElement("div", { style: { marginBottom: "10px" } },
+    (() => {
+      const h = React.createElement;
+      const lab = { display: "block", fontSize: "11px", fontWeight: 600, color: "#666", marginBottom: "4px" };
+      const set = (k, v) => setCardForm(p => ({ ...p, [k]: v }));
+      const field = (k, label, props) => h("label", { key: k, style: lab }, label,
+        h("input", { ...props, value: cardForm[k] || "", onChange: e => set(k, e.target.value), style: { ...inputStyle, display: "block", width: "100%", boxSizing: "border-box", marginTop: "4px", marginBottom: "6px" } }));
+      const chips = (k, list, cols) => h("div", { style: { display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: "6px", marginBottom: "10px" } },
+        list.map(v => h("button", { key: v, type: "button", onClick: () => set(k, cardForm[k] === v ? "" : v), style: { ...cardChip(cardForm[k] === v, "#3949ab"), minWidth: 0, minHeight: "40px", whiteSpace: "normal", padding: "6px 2px", fontSize: "12px" } }, v)));
+      const num = { type: "number", inputMode: "numeric", min: "0" };
+      return h("div", null,
+        field("cost", "燃油サーチャージ等の実費（円）", num),
+        field("value", "現金換算額（円）", num),
+        h("div", { style: { fontSize: "13px", fontWeight: 700, color: "#37474f", marginBottom: "10px" } }, yenPerMile(cardForm) === null ? "1マイルあたり —" : `1マイルあたり ${yenPerMile(cardForm).toFixed(2)}円`),
+        h("div", { style: lab }, "消費用途"),
+        chips("use", MILE_USES, 3),
+        cardForm.use === "特典航空券" && h("div", null,
+          h("div", { style: lab }, "クラス"),
+          chips("cabin", MILE_CABINS, 4),
+          field("rideDate", "搭乗日", { type: "date" })),
+        cardForm.use && field("detail", "詳細", { type: "text", placeholder: cardForm.use === "特典航空券" ? "例: 羽田→ロンドン JL043" : cardForm.use === "ポイント交換" ? "例: 交換先・交換後のポイント数" : "例: 内容をメモ" }));
+    })()), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: "8px"
@@ -4616,7 +4643,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       fontWeight: "400",
       marginLeft: "6px"
     }
-  }, c.note)), /*#__PURE__*/React.createElement("span", {
+  }, c.note), useText(c) && React.createElement("div", { style: { color: "#777", fontSize: "12px", fontWeight: 400, marginTop: "3px", overflowWrap: "anywhere" } }, useText(c))), /*#__PURE__*/React.createElement("span", {
     style: {
       fontWeight: "600",
       minWidth: "80px",
@@ -5231,7 +5258,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       n = l.length;
     } else {
       const l = netList.filter(c => (incomeOpen || !isIncome(c)) && !isDeposit(c)).slice().sort((a, b) => String(a.date || a.month).localeCompare(String(b.date || b.month)));
-      text = toCsv(["年月", "日付", "区分", "カード", "種別", "金額", "メモ"], l.map(c => [c.month, c.date || "", kindLabel(c.method || "クレカ"), c.card || "", c.type || "", Number(c.amount) || 0, c.note || ""]));
+      text = toCsv(["年月", "日付", "区分", "カード", "種別", "金額", "メモ", "実費", "現金換算額", "消費用途", "クラス", "搭乗日", "詳細"], l.map(c => [c.month, c.date || "", kindLabel(c.method || "クレカ"), c.card || "", c.type || "", Number(c.amount) || 0, c.note || "", c.cost || "", c.value || "", c.use || "", c.cabin || "", c.rideDate || "", c.detail || ""]));
       name = "収支";
       n = l.length;
     }
