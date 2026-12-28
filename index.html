@@ -2517,12 +2517,13 @@ function App() {
   const [showBonusForm, setShowBonusForm] = useState(false);
   const [importMsg, setImportMsg] = useState("");
   // 保存（追加／更新）した記録へジャンプ：該当の年へ切替→詳細を展開→その行までスクロールして一時的に枠で強調
-  const jumpToRecord = (key, id, date) => {
+  const jumpToRecord = (key, id, date, method) => {
+    const isMileRec = key === "card" && !!method && isAnyMile({ method });
+    if (isMileRec) setMileView(v => v === "all" ? v : method.startsWith("ANA") ? "ana" : "jal");
     if (date) setActiveYear(String(date).slice(0, 4));
     setCollapsed(p => ({
       ...p,
-      [key]: false,
-      ...(key === "card" ? { mile: false } : {})
+      [isMileRec ? "mile" : key]: false
     }));
     const prefix = key === "flights" ? "row-f-" : key === "bonus" ? "row-b-" : key === "card" ? "row-c-" : "row-l-";
     let tries = 0;
@@ -2999,6 +3000,11 @@ function App() {
       setImportMsg("共有に失敗しました：" + (e && e.message || ""));
     }
   };
+  const undoImport = () => {
+    if (!window.confirm("直前のインポートの前の状態に戻します。インポートの後に追加・編集した内容は消えます。よろしいですか？")) return;
+    if (restoreImportSnapshot()) window.location.reload();
+    else setImportMsg("元に戻せませんでした");
+  };
   const handleImportFile = e => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
@@ -3021,6 +3027,13 @@ function App() {
         }
         if (!data || !Array.isArray(data.flights) && !Array.isArray(data.bonuses) && !Array.isArray(data.lspList) && !Array.isArray(data.cardList)) {
           setImportMsg("インポート失敗：このアプリのバックアップ形式ではありません");
+          return;
+        }
+        const n = a => Array.isArray(a) ? `${a.length}件` : "変更なし";
+        const kept = takeImportSnapshot();
+        if (!window.confirm(`今のデータを、選んだファイルの内容に置き換えます。\n搭乗 ${n(data.flights)} / ボーナス ${n(data.bonuses)} / 生活系LSP ${n(data.lspList)} / 収支 ${n(data.cardList)}\n${kept ? "置き換えた後、1回だけ元に戻せます。" : "※元に戻すための控えを保存できませんでした。先にエクスポートをおすすめします。"}\nよろしいですか？`)) {
+          clearImportSnapshot();
+          setImportMsg("インポートをキャンセルしました");
           return;
         }
         if (Array.isArray(data.flights)) save(withPay(data.flights));
@@ -3651,7 +3664,7 @@ function App() {
       saveCards(u);
       setShowCardForm(false);
       setCardForm(emptyCard);
-      jumpToRecord("card", shownId, cardForm.month);
+      jumpToRecord("card", shownId, cardForm.month, "ANA Pay");
       return;
     }
     const isCard = cardFormMonthly;
@@ -3676,7 +3689,7 @@ function App() {
     setShowCardForm(false);
     setEditCardId(null);
     setCardForm(emptyCard);
-    jumpToRecord("card", e.id, e.month);
+    jumpToRecord("card", e.id, e.month, e.method);
   };
   const handleCardDelete = id => {
     saveCards(cardList.filter(c => c.id !== id));
@@ -5510,7 +5523,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     style: {
       display: "none"
     }
-  }))), shareBtn, pendingBtn, /*#__PURE__*/React.createElement("div", {
+  }))), hasImportSnapshot() && React.createElement("button", { type: "button", onClick: undoImport, style: { display: "block", width: "100%", padding: "9px 4px", margin: "0 0 8px", borderRadius: "20px", border: "1.5px solid #c62828", background: "transparent", color: "#c62828", fontSize: "13px", fontWeight: "600", cursor: "pointer" } }, "直前のインポートを取り消す"), shareBtn, pendingBtn, /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
@@ -8744,6 +8757,30 @@ const shortcutUrl = name => "shortcuts://run-shortcut?name=" + encodeURIComponen
 // ===== 起動時の生体認証ロック（Face ID／Touch ID：WebAuthnのパスキー）=====
 // 端末のOSが本人確認（Face ID等）を行う。サーバーは使わない。画面のロックであり、保存データ自体の暗号化ではない
 const LOCK_KEY = "jal_lock_cred_v1";
+// インポート直前のデータの控え（1回分）。ロックと暗号化の設定は含めない
+const UNDO_KEY = "jal_import_undo_v1";
+const UNDO_SKIP = () => [UNDO_KEY, LOCK_KEY, ENC_PREF_KEY, LAST_EXPORT_KEY];
+const takeImportSnapshot = () => {
+  try {
+    localStorage.removeItem(UNDO_KEY);
+    const snap = {};
+    Object.keys(localStorage).filter(k => k.startsWith("jal") && !UNDO_SKIP().includes(k)).forEach(k => snap[k] = localStorage.getItem(k));
+    localStorage.setItem(UNDO_KEY, JSON.stringify(snap));
+    return true;
+  } catch { return false; }
+};
+const clearImportSnapshot = () => { try { localStorage.removeItem(UNDO_KEY); } catch {} };
+const hasImportSnapshot = () => { try { return !!localStorage.getItem(UNDO_KEY); } catch { return false; } };
+const restoreImportSnapshot = () => {
+  try {
+    const snap = JSON.parse(localStorage.getItem(UNDO_KEY));
+    if (!snap) return false;
+    Object.keys(localStorage).filter(k => k.startsWith("jal") && !UNDO_SKIP().includes(k) && !(k in snap)).forEach(k => localStorage.removeItem(k));
+    Object.entries(snap).forEach(([k, v]) => localStorage.setItem(k, v));
+    localStorage.removeItem(UNDO_KEY);
+    return true;
+  } catch { return false; }
+};
 const b64uEnc = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64uDec = str => {
   const t = str.replace(/-/g, "+").replace(/_/g, "/");
