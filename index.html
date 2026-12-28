@@ -3403,11 +3403,11 @@ function App() {
       ...p,
       [key]: !p[key]
     }));
-    const list = key === "flights" ? yearFlightsDisplay : key === "bonus" ? yearBonuses : key === "card" ? yearCards : yearLspShown;
-    const prefix = key === "flights" ? "row-f-" : key === "bonus" ? "row-b-" : key === "card" ? "row-c-" : "row-l-";
+    const list = key === "mile" ? mileRows : key === "flights" ? yearFlightsDisplay : key === "bonus" ? yearBonuses : key === "card" ? yearCards : yearLspShown;
+    const prefix = key === "flights" ? "row-f-" : key === "bonus" ? "row-b-" : key === "card" || key === "mile" ? "row-c-" : "row-l-";
     let target = null;
     if (willOpen && currentYear === TODAY_LOCAL.slice(0, 4) && list.length) {
-      target = key === "card" ? list.find(r => (r.date || r.month) >= (r.date ? TODAY_LOCAL : TODAY_LOCAL.slice(0, 7))) || list[list.length - 1] : list.find(r => r.date >= TODAY_LOCAL) || list[list.length - 1];
+      target = key === "mile" ? list.find(r => (r.date || r.month + "-31") >= TODAY_LOCAL) || list[list.length - 1] : key === "card" ? list.find(r => (r.date || r.month) >= (r.date ? TODAY_LOCAL : TODAY_LOCAL.slice(0, 7))) || list[list.length - 1] : list.find(r => r.date >= TODAY_LOCAL) || list[list.length - 1];
     }
     setTimeout(() => {
       // 折りたたんだ時はページの一番上へジャンプ
@@ -5843,7 +5843,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
   // ===== 収支シート =====
   const balanceSheet = hasCards ? /*#__PURE__*/React.createElement("div", {
     style: sheetCardWrap
-  }, cardSection, cardViewPanel, mileSection, mileChart, cardCharts) : /*#__PURE__*/React.createElement("div", {
+  }, cardSection, cardViewPanel, mileSection, mileChart, mileSection && !collapsed.mile && collapseBtn("mile", "▲ マイル記録の詳細を折りたたむ"), cardCharts) : /*#__PURE__*/React.createElement("div", {
     style: {
       ...sheetCardWrap,
       padding: "28px 16px",
