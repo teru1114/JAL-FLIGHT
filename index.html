@@ -5343,14 +5343,15 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     onClick: () => setRuleOpen(o => !o),
     style: setBtnStyle(ruleOpen)
   }, ruleOpen ? "▲ ルールを閉じる" : admin ? "▼ ルールを表示・編集" : "▼ ルールを表示"), rulesEditor));
-  const airportItem = settingItem("空港・FOPの設定", "空港の選び方（主要な空港・地域）、空港の追加・削除、区間マイル、運賃ごとのFOP計算結果を編集できます。編集内容はこの端末に保存され、バックアップにも含まれます。", /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("button", {
+  const airportItem = settingItem("空港・FOPの設定", admin ? "空港の選び方（主要な空港・地域）、空港の追加・削除、区間マイル、運賃ごとのFOP計算結果を編集できます。編集内容はこの端末に保存され、バックアップにも含まれます。" : "主要な空港・地域・空港の一覧と、区間マイル・FOPを表示します（通常モードでは編集できません）。", /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("button", {
     onClick: () => setAirportOpen(o => !o),
     style: setBtnStyle(airportOpen)
-  }, airportOpen ? "▲ 閉じる" : "▼ 空港・FOPを編集"), airportOpen ? /*#__PURE__*/React.createElement(AirportSettings, {
+  }, airportOpen ? "▲ 閉じる" : admin ? "▼ 空港・FOPを編集" : "▼ 空港・FOPを表示"), airportOpen ? /*#__PURE__*/React.createElement(AirportSettings, {
     cfg: airportCfg,
     customized: !!customAirportCfg,
     onSave: saveAirportCfg,
-    onReset: resetAirportCfg
+    onReset: resetAirportCfg,
+    readOnly: !admin
   }) : null));
   // ===== 搭乗記録の検索パネル・CSV書き出し =====
   const fopSum = yearFlightsDisplay.reduce((sum, f) => sum + fopOf(f), 0);
@@ -9363,7 +9364,8 @@ function AirportSettings({
   cfg,
   customized,
   onSave,
-  onReset
+  onReset,
+  readOnly
 }) {
   const h = React.createElement;
   const [tab, setTab] = useState("main");
@@ -9397,6 +9399,7 @@ function AirportSettings({
   const codes = Object.keys(ap);
   const regionOf = id => cfg.regions.find(r => r.id === id);
   const upd = fn => {
+    if (readOnly) return;
     const c = JSON.parse(JSON.stringify(cfg));
     fn(c);
     onSave(c);
@@ -9463,7 +9466,7 @@ function AirportSettings({
       fontSize: "12px",
       background: "#f7f9fa"
     }
-  }, lbl(c), h("span", {
+  }, lbl(c), !readOnly && h("span", {
     onClick: () => upd(c2 => {
       c2.airports[c].main = false;
     }),
@@ -9472,7 +9475,7 @@ function AirportSettings({
       color: "#c62828",
       fontWeight: "700"
     }
-  }, "✕")))), h("div", {
+  }, "✕")))), !readOnly && h("div", {
     style: {
       display: "flex",
       gap: "6px"
@@ -9677,7 +9680,7 @@ function AirportSettings({
   }, "すべての地域（" + codes.length + "）"), cfg.regions.map(r => h("option", {
     key: r.id,
     value: r.id
-  }, (r.jp ? "" : "海外／") + r.label + "（" + codes.filter(c => ap[c].region === r.id).length + "）"))), h("button", {
+  }, (r.jp ? "" : "海外／") + r.label + "（" + codes.filter(c => ap[c].region === r.id).length + "）"))), !readOnly && h("button", {
     onClick: startNew,
     style: bs(true)
   }, "＋追加")), editForm, h("div", {
@@ -9701,7 +9704,7 @@ function AirportSettings({
       ...small,
       marginLeft: "6px"
     }
-  }, (regionOf(ap[c].region) || {}).label || "地域なし", ap[c].main ? " ・主要" : "")), h("button", {
+  }, (regionOf(ap[c].region) || {}).label || "地域なし", ap[c].main ? " ・主要" : "")), !readOnly && h("button", {
     onClick: () => startEdit(c),
     style: bs(false)
   }, "編集")))));
@@ -9749,7 +9752,7 @@ function AirportSettings({
         width: "34px"
       }
     }, r.jp ? "日本" : "海外"), h("input", {
-      value: text,
+      value: text, readOnly: readOnly,
       onChange: e => setRegText({
         ...regText,
         [r.id]: e.target.value
@@ -9772,13 +9775,13 @@ function AirportSettings({
       }
     }), h("span", {
       style: small
-    }, n + "件"), h("button", {
+    }, n + "件"), !readOnly && h("button", {
       onClick: () => moveReg(r.id, -1),
       style: bs(false)
-    }, "▲"), h("button", {
+    }, "▲"), !readOnly && h("button", {
       onClick: () => moveReg(r.id, 1),
       style: bs(false)
-    }, "▼"), h("button", {
+    }, "▼"), !readOnly && h("button", {
       onClick: () => {
         if (n > 0) {
           setMsg("空港が残っている地域は削除できません。先に空港を別の地域へ移してください");
@@ -9790,7 +9793,7 @@ function AirportSettings({
       },
       style: bs(false, true)
     }, "削除"));
-  }), h("div", {
+  }), !readOnly && h("div", {
     style: {
       display: "flex",
       gap: "6px",
@@ -9895,7 +9898,7 @@ function AirportSettings({
         color: "#90a4ae"
       }
     }, base === null ? "-" : "計算 " + base), h("input", {
-      value: cur,
+      value: cur, readOnly: readOnly,
       inputMode: "numeric",
       placeholder: base === null ? "" : String(base),
       onChange: e => setFopText({
@@ -9998,7 +10001,7 @@ function AirportSettings({
   }
   const fopTab = h("div", null, h("div", {
     style: small
-  }, "運賃の倍率で1の位がずれる場合などに、区間ごと・運賃ごとにFOPを直接直せます。直した値は、すでにある搭乗記録にも反映されます（往復で共通）。区間マイルも直せます。"), h("div", {
+  }, readOnly ? "区間ごとの区間マイルとFOPを表示します（通常モードでは編集できません）。" : "運賃の倍率で1の位がずれる場合などに、区間ごと・運賃ごとにFOPを直接直せます。直した値は、すでにある搭乗記録にも反映されます（往復で共通）。区間マイルも直せます。"), h("div", {
     style: {
       display: "flex",
       gap: "6px",
@@ -10024,10 +10027,10 @@ function AirportSettings({
       ...small,
       flex: 1
     }
-  }, tblMiles ? "現在 " + tblMiles + (cfg.miles[key] ? "（編集済み／初期値 " + (baseMiles || "なし") + "）" : "") : "未登録（入力すると計算できます）"), cfg.miles[key] ? h("button", {
+  }, tblMiles ? "現在 " + tblMiles + (cfg.miles[key] ? "（編集済み／初期値 " + (baseMiles || "なし") + "）" : "") : readOnly ? "未登録" : "未登録（入力すると計算できます）"), !readOnly && cfg.miles[key] ? h("button", {
     onClick: resetMiles,
     style: bs(false)
-  }, "初期値") : null), h("div", {
+  }, "初期値") : null), !readOnly && h("div", {
     style: {
       display: "flex",
       gap: "6px",
@@ -10051,7 +10054,7 @@ function AirportSettings({
       fontWeight: "700",
       marginBottom: "4px"
     }
-  }, "FOP（片道）"), grid, h("div", {
+  }, "FOP（片道）"), grid, !readOnly && h("div", {
     style: {
       display: "flex",
       gap: "6px",
@@ -10074,7 +10077,7 @@ function AirportSettings({
       color: "#1565c0",
       marginTop: "8px"
     }
-  }, msg) : null, h("div", {
+  }, msg) : null, !readOnly && h("div", {
     style: {
       marginTop: "12px"
     }
