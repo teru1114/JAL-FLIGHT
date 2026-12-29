@@ -2720,6 +2720,7 @@ function App() {
   const [fExp, setFExp] = useState("all");
   const [splashDone, setSplashDone] = useState(false);
   const [flyMode, setFlyMode] = useState("count");
+  const [flySpan, setFlySpan] = useState("month"); // 月別／累積
   const [mileKind, setMileKind] = useState("bal");
   const [mileWho, setMileWho] = useState("jal");
   const [admin, setAdmin] = useState(false); // 管理者モード（起動のたびに初期画面で決まる）
@@ -5927,11 +5928,22 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
   const running = list => list.map((_, i) => list.slice(0, i + 1).reduce((t, m) => [t[0] + m.fop, t[1] + m.n], [0, 0]));
   const thisStats = monthStats(currentYear), cum = running(thisStats);
   const now = new Date(), nowMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const isCum = flySpan === "cum", isCount = flyMode === "count";
+  const lastPlan = thisStats.reduce((t, m, i) => m.plan ? i : t, -1);
+  const flyBars = thisStats.map((m, i) => {
+    const show = !isCum || `${currentYear}-${String(i + 1).padStart(2, "0")}` <= nowMonth || (isCount && i <= lastPlan);
+    const v = isCount ? (isCum ? cum[i][1] : m.n) : (isCum ? cum[i][0] : m.fop);
+    const plan = !isCount ? 0 : isCum ? thisStats.slice(0, i + 1).reduce((t, x) => t + x.plan, 0) : m.plan;
+    return { v: show ? v : 0, plan: show ? plan : 0, color: "#cc0000" };
+  });
+  const flyLines = !isCum ? [] : [[isCount ? 30 : 30000, "クリスタル", "#d50000"], [isCount ? 50 : 50000, "サファイア", "#1565c0"], [isCount ? 80 : 80000, "プレミア", "#b28900"], [isCount ? 120 : 100000, "ダイヤモンド", "#111"]];
+  const flyRow = (style, ...chips) => React.createElement("div", { style: { display: "flex", gap: "5px", justifyContent: "flex-end", ...style } }, ...chips);
   const flyChart = React.createElement("div", { style: chartBox },
-    React.createElement("div", { style: { fontSize: "13px", fontWeight: 700 } }, flyMode === "count" ? `${currentYear}年 搭乗回数 ${cum[11][1]}回${thisStats.some(m => m.plan) ? `（予定 +${thisStats.reduce((t, m) => t + m.plan, 0)}回）` : ""}` : `${currentYear}年 累積FOP ${cum[11][0].toLocaleString()}`),
-    React.createElement("div", { style: { display: "flex", gap: "5px", justifyContent: "flex-end", margin: "6px 0" } }, modeChip(flyMode === "count", "搭乗回数", () => setFlyMode("count")), modeChip(flyMode === "fop", "FOP", () => setFlyMode("fop"))),
-    React.createElement(SimpleBars, flyMode === "count" ? { bars: thisStats.map(m => ({ v: m.n, plan: m.plan, color: "#cc0000" })) } : { bars: cum.map((c, i) => ({ v: `${currentYear}-${String(i + 1).padStart(2, "0")}` <= nowMonth ? c[0] : 0, color: "#cc0000" })), lines: [[30000, "クリスタル", "#d50000"], [50000, "サファイア", "#1565c0"], [80000, "プレミア", "#b28900"], [100000, "ダイヤモンド", "#111"]] }),
-    React.createElement("div", { style: { fontSize: "10px", color: "#78909c" } }, flyMode === "count" ? "薄い色は予定の搭乗です。回数での基準：クリスタル30回（+1万FOP）・サファイア50回（+1.5万）・プレミア80回（+2.5万）・ダイヤ120回（+3.5万）" : "実績分のFOPの累計です（1〜12月）。2027年からJGCプレミアはJMBプレミアに名称変更"));
+    React.createElement("div", { style: { fontSize: "13px", fontWeight: 700 } }, `${currentYear}年 ${isCum ? "累積" : "月別"}${isCount ? `搭乗回数（年計 ${cum[11][1]}回${lastPlan >= 0 ? `・予定 +${thisStats.reduce((t, m) => t + m.plan, 0)}回` : ""}）` : `FOP（年計 ${cum[11][0].toLocaleString()}）`}`),
+    flyRow({ margin: "6px 0" }, modeChip(isCount, "搭乗回数", () => setFlyMode("count")), modeChip(!isCount, "FOP", () => setFlyMode("fop"))),
+    flyRow({ marginBottom: "6px" }, modeChip(!isCum, "月別", () => setFlySpan("month")), modeChip(isCum, "累積", () => setFlySpan("cum"))),
+    React.createElement(SimpleBars, { bars: flyBars, lines: flyLines }),
+    React.createElement("div", { style: { fontSize: "10px", color: "#78909c" } }, isCount ? "薄い色は予定の搭乗です。回数での基準：クリスタル30回（+1万FOP）・サファイア50回（+1.5万）・プレミア80回（+2.5万）・ダイヤ120回（+3.5万）" : "実績分のFOPです（1〜12月）。2027年からJGCプレミアはJMBプレミアに名称変更"));
   const prevYear = String(Number(currentYear) - 1);
   const last = [prevYear, String(Number(currentYear) - 2)].map(y => statusRank(...running(monthStats(y))[11]));
   const monthRank = i => Math.max(statusRank(...cum[i]), last[0], i < 3 ? last[1] : 0);
