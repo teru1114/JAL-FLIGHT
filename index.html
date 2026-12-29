@@ -1922,12 +1922,12 @@ const normTargetCfg = c => {
 };
 const ANA_BLUE = "#2e4c8d";
 const HEADER_BG = {
-  "JAL": "linear-gradient(180deg,#cc0000 0%,#990000 100%)",
-  "ANA": "linear-gradient(180deg," + ANA_BLUE + " 0%,#1c3166 100%)",
+  "JAL": "linear-gradient(180deg,#7c0410 0,#7c0410 calc(env(safe-area-inset-top, 0px) + 8px),rgba(124,4,16,0.7) calc(env(safe-area-inset-top, 0px) + 90px),rgba(124,4,16,0) calc(env(safe-area-inset-top, 0px) + 230px)),linear-gradient(135deg,#7c0410 0%,#b80c1c 34%,#e2495a 50%,#b80c1c 66%,#4a0209 100%)",
+  "ANA": "linear-gradient(180deg,#0b1d4a 0,#0b1d4a calc(env(safe-area-inset-top, 0px) + 8px),rgba(11,29,74,0.7) calc(env(safe-area-inset-top, 0px) + 90px),rgba(11,29,74,0) calc(env(safe-area-inset-top, 0px) + 230px)),linear-gradient(135deg,#0b1d4a 0%,#1d3c86 34%,#4f7bcb 50%,#1d3c86 66%,#06102c 100%)",
   "収支": "linear-gradient(180deg,#7d2646 0,#7d2646 calc(env(safe-area-inset-top, 0px) + 16px),rgba(125,38,70,0) calc(env(safe-area-inset-top, 0px) + 130px)),linear-gradient(100deg,#cc0000 10%," + ANA_BLUE + " 90%)",
-  "LSP": "linear-gradient(135deg,#043b2f 0%,#0b6e55 30%,#2fbf96 48%,#0b6e55 62%,#032b22 100%)",
-  "マイル": "linear-gradient(135deg,#1c1650 0%,#4b1f6f 30%,#9a3b86 48%,#5a1a5e 62%,#190f3f 100%)",
-  "設定": "linear-gradient(180deg,#455a64 0,#455a64 calc(env(safe-area-inset-top, 0px) + 16px),rgba(69,90,100,0) calc(env(safe-area-inset-top, 0px) + 130px)),linear-gradient(180deg,#546e7a 0%,#37474f 100%)"
+  "LSP": "linear-gradient(180deg,#043b2f 0,#043b2f calc(env(safe-area-inset-top, 0px) + 8px),rgba(4,59,47,0.7) calc(env(safe-area-inset-top, 0px) + 90px),rgba(4,59,47,0) calc(env(safe-area-inset-top, 0px) + 230px)),linear-gradient(135deg,#043b2f 0%,#0b6e55 34%,#26a882 50%,#0b6e55 66%,#032b22 100%)",
+  "マイル": "linear-gradient(180deg,#1c1650 0,#1c1650 calc(env(safe-area-inset-top, 0px) + 8px),rgba(28,22,80,0.7) calc(env(safe-area-inset-top, 0px) + 90px),rgba(28,22,80,0) calc(env(safe-area-inset-top, 0px) + 230px)),linear-gradient(135deg,#1c1650 0%,#4b1f6f 34%,#8d3a82 50%,#4b1f6f 66%,#190f3f 100%)",
+  "設定": "linear-gradient(180deg,#283039 0,#283039 calc(env(safe-area-inset-top, 0px) + 8px),rgba(40,48,57,0.7) calc(env(safe-area-inset-top, 0px) + 90px),rgba(40,48,57,0) calc(env(safe-area-inset-top, 0px) + 230px)),linear-gradient(135deg,#283039 0%,#46525e 34%,#7f8d9b 50%,#46525e 66%,#171c22 100%)"
 };
 const isFlightLsp = b => b.auto || isAdjLsp(b); // 搭乗LSPとして数えるもの
 const isEstLsp = b => !!b.estimated || !!(b.cat && b.cat.includes("【推定】"));
@@ -2739,7 +2739,7 @@ function App() {
   };
   // ANAシートのときだけ、画面の外側（上下の余白・ステータスバー）もANAの青にする
   useEffect(() => {
-    const c = !splashDone || locked || !storageLoaded ? "#1c1c1e" : { "JAL": "#cc0000", "ANA": ANA_BLUE, "LSP": "#043b2f", "マイル": "#1c1650", "収支": "#7d2646", "設定": "#455a64" }[sheet];
+    const c = !splashDone || locked || !storageLoaded ? "#1c1c1e" : { "JAL": "#7c0410", "ANA": "#0b1d4a", "LSP": "#043b2f", "マイル": "#1c1650", "収支": "#7d2646", "設定": "#283039" }[sheet];
     document.documentElement.style.background = c;
     document.body.style.background = c;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", c);
@@ -4610,7 +4610,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     cardViewRow("カード", "card", withAll(cardViewOpts.card, keyLabel)),
     cardViewRow("種別", "type", withAll(cardViewOpts.type, v => v)),
     cardViewRow("並び順", "sort", [["old", "古い順"], ["new", "新しい順"], ["big", "多い順"], ["small", "少ない順"]]),
-    React.createElement("div", { style: { fontSize: "12px", color: "#455a64", textAlign: "right" } }, `${cardRows.length}件　支出 ¥${rowsYen.toLocaleString()}`, rowsMile !== 0 && `　JAL獲得 ${signed(rowsMile)}マイル`, rowsAna !== 0 && `　ANA獲得 ${signed(rowsAna)}マイル`), React.createElement("div", { style: { marginTop: "12px" } }, chartTitle(`${currentYear}年 支出内訳（年全体）`), React.createElement(PieChartCard, { data: cardPieData, unit: "円", emptyText: "支出の入力がありません", format: v => `¥${v.toLocaleString()}` })), yearCards.length > 0 && collapseBtn("card", "▲ 収支の詳細を折りたたむ"));
+    React.createElement("div", { style: { fontSize: "12px", color: "#455a64", textAlign: "right" } }, `${cardRows.length}件　支出 ¥${rowsYen.toLocaleString()}`, rowsMile !== 0 && `　JAL獲得 ${signed(rowsMile)}マイル`, rowsAna !== 0 && `　ANA獲得 ${signed(rowsAna)}マイル`), yearCards.length > 0 && collapseBtn("card", "▲ 収支の詳細を折りたたむ"));
   // JALマイルの月別グラフ（月ごと／月末の累計）
   const isJalAir = (mileView === "all" ? mileAir : mileView) === "jal";
   const mileColor = isJalAir ? "#cc0000" : "#13448f";
@@ -5953,7 +5953,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
   // ===== 収支シート =====
   const balanceSheet = hasCards ? /*#__PURE__*/React.createElement("div", {
     style: sheetCardWrap
-  }, cardSection, cardViewPanel, cardCharts) : /*#__PURE__*/React.createElement("div", {
+  }, cardSection, cardViewPanel, cardCharts, React.createElement("div", { style: { padding: "12px 16px" } }, chartTitle(`${currentYear}年 支出内訳（年全体）`), React.createElement(PieChartCard, { data: cardPieData, unit: "円", emptyText: "支出の入力がありません", format: v => `¥${v.toLocaleString()}` }))) : /*#__PURE__*/React.createElement("div", {
     style: {
       ...sheetCardWrap,
       padding: "28px 16px",
@@ -5964,10 +5964,10 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
   }, "この年の収支の記録がありません（上の「＋ 収支」から追加できます）");
   // ===== シートの切り替えタブ（2列×2行）=====
   const SHEET_COLORS = {
-    "JAL": ["#cc0000", "#ffffff"],
-    "ANA": ["#2e4c8d", "#ffffff"], "LSP": ["linear-gradient(135deg,#043b2f 0%,#0b6e55 30%,#2fbf96 48%,#0b6e55 62%,#032b22 100%)", "#ffffff"], "マイル": ["linear-gradient(135deg,#1c1650 0%,#4b1f6f 30%,#9a3b86 48%,#5a1a5e 62%,#190f3f 100%)", "#ffffff"],
+    "JAL": ["linear-gradient(135deg,#7c0410 0%,#b80c1c 34%,#e2495a 50%,#b80c1c 66%,#4a0209 100%)", "#ffffff"],
+    "ANA": ["linear-gradient(135deg,#0b1d4a 0%,#1d3c86 34%,#4f7bcb 50%,#1d3c86 66%,#06102c 100%)", "#ffffff"], "LSP": ["linear-gradient(135deg,#043b2f 0%,#0b6e55 34%,#26a882 50%,#0b6e55 66%,#032b22 100%)", "#ffffff"], "マイル": ["linear-gradient(135deg,#1c1650 0%,#4b1f6f 34%,#8d3a82 50%,#4b1f6f 66%,#190f3f 100%)", "#ffffff"],
     "収支": ["linear-gradient(90deg,#cc0000,#2e4c8d)", "#ffffff"],
-    "設定": ["#78909c", "#ffffff", "#455a64"]
+    "設定": ["linear-gradient(135deg,#283039 0%,#46525e 34%,#7f8d9b 50%,#46525e 66%,#171c22 100%)", "#ffffff"]
   };
   const sheetTabs = /*#__PURE__*/React.createElement("div", {
     style: {
