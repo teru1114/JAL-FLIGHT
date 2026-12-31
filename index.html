@@ -3669,6 +3669,13 @@ function App() {
         card: c.card,
         type: c.type
       });
+      const dec16 = /^anapay-dec16-(\d{4})$/.exec(String(c.id));
+      const decY = c.method !== "ANA Pay" ? null : dec16 ? Number(dec16[1]) : /-12$/.test(c.month) ? Number(c.month.slice(0, 4)) : null;
+      if (decY) {
+        const early = cardList.filter(x => x.method === "ANA Pay" && x.month === `${decY}-12`).reduce((t, x) => t + (Number(x.amount) || 0), 0);
+        const rest = cardList.find(x => x.id === `anapay-dec16-${decY}`);
+        setCardForm(p => ({ ...p, month: `${decY}-12`, decEdit: decY, decEarly: String(early), decTotal: rest ? String(early + (Number(rest.amount) || 0)) : "" }));
+      }
       setEditCardId(c.id);
     } else {
       setCardForm({
@@ -3692,15 +3699,19 @@ function App() {
   });
   const cardFormMonthly = MONTHLY_KINDS.includes(cardForm.method);
   // ANA Payの12月：〜12/15分と12月の支払い額から、12/16以降分（翌年1月分）を自動計算
-  const anaDec = cardForm.method === "ANA Pay" && !editCardId && /-12$/.test(cardForm.month);
+  const anaDecEdit = !!(editCardId && cardForm.decEdit);
+  const anaDec = cardForm.method === "ANA Pay" && (!editCardId || anaDecEdit) && /-12$/.test(cardForm.month);
   const anaDecYear = Number((cardForm.month || "0").slice(0, 4));
   const anaDecId = `anapay-dec16-${anaDecYear}`;
-  const anaDecRecords = cardList.filter(c => c.method === "ANA Pay" && c.month === cardForm.month);
+  const anaDecSame = cardList.filter(c => c.method === "ANA Pay" && c.month === cardForm.month);
+  const anaDecRecords = anaDecEdit ? [] : anaDecSame;
+  // 編集中に年を変えた先に記録がある場合は、上書きしないように止める
+  const anaDecClash = anaDecEdit && anaDecYear !== cardForm.decEdit && (anaDecSame.length > 0 || cardList.some(c => c.id === anaDecId));
   const anaDecRecorded = anaDecRecords.reduce((s, c) => s + (Number(c.amount) || 0), 0);
   const anaDecEarly = anaDecRecords.length ? anaDecRecorded : Number(cardForm.decEarly) || 0;
   const anaDecHasTotal = (cardForm.decTotal ?? "") !== "";
   const anaDecRest = anaDecHasTotal ? Number(cardForm.decTotal) - anaDecEarly : null;
-  const anaDecValid = (anaDecRecords.length ? anaDecHasTotal : (cardForm.decEarly ?? "") !== "") && !(anaDecRest < 0);
+  const anaDecValid = (anaDecRecords.length ? anaDecHasTotal : (cardForm.decEarly ?? "") !== "") && !(anaDecRest < 0) && !anaDecClash;
   const anaPrevDec16 = cardForm.method === "ANA Pay" && !editCardId && /-01$/.test(cardForm.month) ? cardList.find(c => c.id === `anapay-dec16-${anaDecYear - 1}`) : null;
   const cardFormValid = !(isMileGain(cardForm) && String(cardForm.amount ?? "") === "") && !(isUse(cardForm) && cardForm.canceled && !cardForm.cancelDate) && (anaDec ? anaDecValid : cardFormMonthly ? !!cardForm.month : !!cardForm.date);
   const handleCardSubmit = () => {
@@ -3709,16 +3720,22 @@ function App() {
       const base = { method: "ANA Pay", note: "", date: "", card: cardForm.card, type: cardForm.type };
       let u = cardList;
       let shownId = anaDecRecords[0]?.id;
+      if (anaDecEdit) {
+        const oldM = `${cardForm.decEdit}-12`, oldId = `anapay-dec16-${cardForm.decEdit}`;
+        shownId = cardList.find(c => c.method === "ANA Pay" && c.month === oldM)?.id;
+        u = u.filter(c => !(c.method === "ANA Pay" && c.month === oldM) && c.id !== oldId);
+      }
       if (!anaDecRecords.length) {
-        shownId = Date.now().toString();
+        shownId = shownId || Date.now().toString();
         u = [...u, { ...base, month: cardForm.month, amount: anaDecEarly, id: shownId }];
       }
-      if (anaDecHasTotal) {
+      if (anaDecHasTotal || anaDecEdit) {
         u = u.filter(c => c.id !== anaDecId);
-        if (anaDecRest > 0) u = [...u, { ...base, month: `${anaDecYear + 1}-01`, amount: anaDecRest, id: anaDecId }];
+        if (anaDecHasTotal && anaDecRest > 0) u = [...u, { ...base, month: `${anaDecYear + 1}-01`, amount: anaDecRest, id: anaDecId }];
       }
       saveCards(u);
       setShowCardForm(false);
+      setEditCardId(null);
       setCardForm(emptyCard);
       jumpToRecord("card", shownId, cardForm.month, "ANA Pay");
       return;
@@ -3740,6 +3757,7 @@ function App() {
     if (!isUse(e) || !e.canceled) { delete e.canceled; delete e.cancelDate; delete e.refund; }
     else e.refund = e.refund === "" || e.refund == null ? e.amount : Number(e.refund) || 0;
     delete e.decTotal;
+    delete e.decEdit;
     const u = editCardId ? cardList.map(c => c.id === editCardId ? e : c) : [...cardList, e];
     saveCards(u);
     setCardView({ kind: "all", card: "all", type: "all", sort: "old" });
@@ -3749,7 +3767,8 @@ function App() {
     jumpToRecord("card", e.id, e.month, e.method);
   };
   const handleCardDelete = id => {
-    saveCards(cardList.filter(c => c.id !== id));
+    const y = anaDecEdit && cardForm.method === "ANA Pay" ? cardForm.decEdit : null; // 12月のANA Payは2件まとめて削除
+    saveCards(cardList.filter(c => c.id !== id && !(y && (c.id === `anapay-dec16-${y}` || c.method === "ANA Pay" && c.month === `${y}-12`))));
     setShowCardForm(false);
     setEditCardId(null);
     setConfirmCardId(null);
@@ -3941,7 +3960,7 @@ function App() {
     style: { fontSize: "12px", fontWeight: "700", marginBottom: "10px", color: anaDecRest < 0 ? "#cc0000" : "#00838f" }
   }, anaDecRest === null ? "12/16以降分：②を入力すると自動計算します" : anaDecRest < 0 ? "②が①より少なくなっています" : `12/16以降分（${anaDecYear + 1}年1月分）：¥${anaDecRest.toLocaleString()}`), anaDecRecords.length > 0 && /*#__PURE__*/React.createElement("div", {
     style: { fontSize: "11px", color: "#78909c", marginBottom: "10px" }
-  }, "①を直すときは、ANAシートの記録一覧から12月の記録をタップしてください。")) : /*#__PURE__*/React.createElement("div", null, anaPrevDec16 && /*#__PURE__*/React.createElement("div", {
+  }, "①を直すときは、ANAシートの記録一覧から12月の記録をタップしてください。"), anaDecEdit && React.createElement("div", { style: { fontSize: "11px", color: anaDecClash ? "#cc0000" : "#78909c", marginBottom: "10px" } }, anaDecClash ? "変更先の年には、すでに12月分の記録があります。" : "12/15以前と12/16以降をまとめて編集します。削除すると両方消えます。")) : /*#__PURE__*/React.createElement("div", null, anaPrevDec16 && /*#__PURE__*/React.createElement("div", {
     role: "note",
     style: { fontSize: "12px", color: "#6d4c00", background: "#fff8e1", borderRadius: "8px", padding: "8px 10px", marginBottom: "10px", lineHeight: 1.5 }
   }, `前年の12/16以降分 ¥${Number(anaPrevDec16.amount).toLocaleString()} は記録済みです。ここには含めずに入力してください。`), /*#__PURE__*/React.createElement("div", {
