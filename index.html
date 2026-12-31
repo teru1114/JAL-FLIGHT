@@ -2268,6 +2268,7 @@ const emptyForm = {
   fareRate: "",
   intlClass: "Y",
   fare: "",
+  trip: "oneway",
   expenseType: "expense",
   payMethod: "プラチナ",
   memo: "",
@@ -3342,6 +3343,12 @@ function App() {
       id: editId || Date.now().toString(),
       fare: Number(form.fare) || 0
     };
+    // 往復：入力額の半額をこの1件の金額にし、入力額は編集用に残す
+    delete entry.fareTotal;
+    if (entry.trip === "round") {
+      entry.fareTotal = entry.fare;
+      entry.fare = Math.round(entry.fareTotal / 2);
+    }
     const updated = editId ? flights.map(f => f.id === editId ? entry : f) : [...flights, entry];
     save(updated);
     setForm(emptyForm);
@@ -3357,7 +3364,9 @@ function App() {
       class: f.class,
       fareRate: f.fareRate || "",
       intlClass: f.intlClass || "Y",
-      fare: String(f.fare || ""),
+      // 往復は入力額（全額）を戻す。金額が別の操作で変わっていれば、登録額の2倍にする
+      fare: String((f.trip === "round" ? Math.round((f.fareTotal || 0) / 2) === f.fare ? f.fareTotal : f.fare * 2 : f.fare) || ""),
+      trip: f.trip === "round" ? "round" : "oneway",
       expenseType: f.expenseType || "none",
       payMethod: f.payMethod || "ゴールド",
       memo: f.memo || "",
@@ -6784,8 +6793,12 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     style: inputStyle
   }, CLASSES.map(c => /*#__PURE__*/React.createElement("option", {
     key: c
-  }, c)))), /*#__PURE__*/React.createElement(Field, {
-    label: "金額（円）"
+  }, c)))), React.createElement(Field, { label: "片道／往復" },
+    React.createElement("div", { style: { display: "flex", gap: "6px" } }, [["oneway", "片道"], ["round", "往復"]].map(([v, label]) => {
+      const on = (form.trip || "oneway") === v;
+      return React.createElement("button", { key: v, type: "button", "aria-pressed": on, onClick: () => setForm(p => ({ ...p, trip: v })), style: { flex: 1, padding: "8px 4px", borderRadius: "8px", border: `2px solid ${on ? "#cc0000" : "#e0e0e0"}`, background: on ? "#fdecec" : "#fff", color: on ? "#cc0000" : "#aaa", fontWeight: on ? "700" : "400", fontSize: "13px", cursor: "pointer" } }, label);
+    }))), /*#__PURE__*/React.createElement(Field, {
+    label: form.trip === "round" ? "往復の金額（円）" : "金額（円）"
   }, /*#__PURE__*/React.createElement("input", {
     type: "number",
     value: form.fare,
@@ -6795,7 +6808,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     })),
     placeholder: "後で入力可",
     style: inputStyle
-  })), /*#__PURE__*/React.createElement(Field, {
+  }), form.trip === "round" && React.createElement("div", { style: { fontSize: "12px", fontWeight: "700", color: "#00838f", marginTop: "4px" } }, Number(form.fare) ? `この区間の登録額：¥${Math.round(Number(form.fare) / 2).toLocaleString()}（半額）` : "半額を登録します")), /*#__PURE__*/React.createElement(Field, {
     label: "経費区分"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
