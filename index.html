@@ -6587,14 +6587,21 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       maxWidth: "780px",
       margin: "0 auto"
     }
-  }, /*#__PURE__*/React.createElement("div", {
+  }, (() => {
+    const idx = years.indexOf(currentYear);
+    const arrow = (label, aria, target) => React.createElement("button", { type: "button", "aria-label": aria, disabled: !target, onClick: () => target && setActiveYear(target), style: { flexShrink: 0, width: "40px", height: "36px", marginBottom: "4px", borderRadius: "10px", border: "1px solid #e0e0e0", background: "#fff", color: target ? "#cc0000" : "#ccc", fontSize: "20px", fontWeight: 700, padding: 0, cursor: target ? "pointer" : "default", WebkitTapHighlightColor: "transparent" } }, label);
+    // 今の年に記録がない場合も、前後の年へ移れるようにする
+    const prev = idx >= 0 ? years[idx - 1] : [...years].reverse().find(y => y < currentYear);
+    const next = idx >= 0 ? years[idx + 1] : years.find(y => y > currentYear);
+    return React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" } }, arrow("‹", "前の年", prev), /*#__PURE__*/React.createElement("div", {
     style: {
+      flex: 1,
+      minWidth: 0,
       display: "flex",
       gap: "6px",
       overflowX: "auto",
       position: "relative",
-      marginBottom: "8px",
-      padding: "2px 2px 6px",
+            padding: "2px 2px 6px",
       scrollbarWidth: "none",
       WebkitOverflowScrolling: "touch"
     }
@@ -6622,7 +6629,8 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
         appearance: "none"
       }
     }, y, "年");
-  })), sheetTabs, /*#__PURE__*/React.createElement("div", {
+  })), arrow("›", "次の年", next));
+  })(), sheetTabs, /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
