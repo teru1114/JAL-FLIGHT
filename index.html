@@ -6594,6 +6594,17 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     const prev = idx >= 0 ? years[idx - 1] : [...years].reverse().find(y => y < currentYear);
     const next = idx >= 0 ? years[idx + 1] : years.find(y => y > currentYear);
     return React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" } }, arrow("‹", "前の年", prev), /*#__PURE__*/React.createElement("div", {
+    // 表示されたとき・幅が変わったときに、選択中の年を中央へ
+    ref: sc => {
+      if (!sc || sc.dataset.init) return;
+      sc.dataset.init = "1";
+      const center = () => {
+        const el = sc.querySelector('[aria-current="true"]');
+        if (el && sc.clientWidth) sc.scrollLeft = el.offsetLeft - (sc.clientWidth - el.offsetWidth) / 2;
+      };
+      if (window.ResizeObserver) new ResizeObserver(center).observe(sc);
+      else setTimeout(center, 100);
+    },
     style: {
       flex: 1,
       minWidth: 0,
@@ -6605,11 +6616,12 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
       scrollbarWidth: "none",
       WebkitOverflowScrolling: "touch"
     }
-  }, years.map(y => {
+  }, React.createElement("span", { key: "pad-l", "aria-hidden": true, style: { flex: "0 0 calc(50% - 46px)" } }), years.map(y => {
     const active = y === currentYear;
     return /*#__PURE__*/React.createElement("button", {
       key: y,
       id: "year-tab-" + y,
+      "aria-current": active ? "true" : undefined,
       type: "button",
       onClick: () => setActiveYear(y),
       style: {
@@ -6629,7 +6641,7 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
         appearance: "none"
       }
     }, y, "年");
-  })), arrow("›", "次の年", next));
+  }), React.createElement("span", { key: "pad-r", "aria-hidden": true, style: { flex: "0 0 calc(50% - 46px)" } })), arrow("›", "次の年", next));
   })(), sheetTabs, /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
