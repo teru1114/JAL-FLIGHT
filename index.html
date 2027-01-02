@@ -3657,6 +3657,7 @@ function App() {
   const openCardForm = c => {
     // 一覧の行は積立を引いた金額なので、編集は保存されている元の記録で行う
     if (c) c = cardList.find(x => x.id === c.id) || c;
+    setDupAsk("");
     if (c) {
       setCardForm({
         method: c.method || "クレカ",
@@ -3723,8 +3724,20 @@ function App() {
   const anaDecValid = (anaDecRecords.length ? anaDecHasTotal : (cardForm.decEarly ?? "") !== "") && !(anaDecRest < 0) && !anaDecClash;
   const anaPrevDec16 = cardForm.method === "ANA Pay" && !editCardId && /-01$/.test(cardForm.month) ? cardList.find(c => c.id === `anapay-dec16-${anaDecYear - 1}`) : null;
   const cardFormValid = !(isMileGain(cardForm) && String(cardForm.amount ?? "") === "") && !(isUse(cardForm) && cardForm.canceled && !cardForm.cancelDate) && (anaDec ? anaDecValid : cardFormMonthly ? !!cardForm.month : !!cardForm.date);
+  // クレカ（カード・種別ごと）とJAL・ANAマイル残高は月1件。重複したら登録せずに選んでもらう
+  const [dupAsk, setDupAsk] = useState("");
+  const dupKeyOf = c => c.method === "クレカ" ? [c.method, c.month, c.card, c.type].join("|") : isMileGain(c) ? [c.method, c.month].join("|") : "";
+  const dupKey = dupKeyOf(cardForm);
+  const dupOrig = editCardId ? cardList.find(c => c.id === editCardId) : null;
+  // 編集で月などを変えていないときは確認しない
+  const dupRec = dupKey && cardForm.month && !(dupOrig && dupKeyOf(dupOrig) === dupKey) ? cardList.find(c => c.id !== editCardId && dupKeyOf(c) === dupKey) : null;
   const handleCardSubmit = () => {
     if (!cardFormValid) return;
+    if (dupRec) {
+      setDupAsk(dupKey);
+      setTimeout(() => document.getElementById("card-dup")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+      return;
+    }
     if (anaDec) {
       const base = { method: "ANA Pay", note: "", date: "", card: cardForm.card, type: cardForm.type };
       let u = cardList;
@@ -3923,6 +3936,7 @@ function App() {
     }
   }, cardFormMonthly ? "日付（月）" : "日付"), cardFormMonthly ? /*#__PURE__*/React.createElement("input", {
     type: "month",
+    id: "card-month",
     value: cardForm.month,
     onChange: e => setCardForm(p => ({
       ...p,
@@ -4031,7 +4045,26 @@ function App() {
         cardForm.canceled && h("div", null,
           field("cancelDate", "戻った日", { type: "date" }),
           field("refund", "戻ったマイル数（空欄は全部）", num)));
-    })()), /*#__PURE__*/React.createElement("div", {
+    })()), dupRec && dupAsk === dupKey && (() => {
+    const h = React.createElement;
+    const label = dupRec.method === "クレカ" ? `${dupRec.card} ${dupRec.type || ""}のクレカ決済` : dupRec.method;
+    const old = isMileGain(dupRec) ? `残高 ${Number(mileMap.get(dupRec.id)?.bal ?? dupRec.amount).toLocaleString()}マイル` : `¥${Number(dupRec.amount).toLocaleString()}`;
+    const now = isMileGain(cardForm) ? `残高 ${Number(cardForm.amount).toLocaleString()}マイル` : `¥${(Number(cardForm.amount) || 0).toLocaleString()}`;
+    const btn = { display: "block", width: "100%", minHeight: "44px", marginTop: "8px", borderRadius: "8px", border: "2px solid #3949ab", fontWeight: 700, fontSize: "13px", cursor: "pointer" };
+    return h("div", { id: "card-dup", role: "alert", style: { background: "#fff8e1", border: "1.5px solid #ffb300", borderRadius: "8px", padding: "10px", marginBottom: "10px", fontSize: "12px", color: "#6d4c00", lineHeight: 1.6 } },
+      h("b", null, `${Number(dupRec.month.slice(0, 4))}年${Number(dupRec.month.slice(5, 7))}月の${label}は記録済みです`),
+      h("div", null, `記録済み：${old}／今の入力：${now}`),
+      h("button", { type: "button", style: { ...btn, background: "#3949ab", color: "#fff" }, onClick: () => openCardForm(dupRec) }, "記録済みの方を編集する"),
+      h("button", { type: "button", style: { ...btn, background: "#fff", color: "#3949ab" }, onClick: () => {
+        setDupAsk("");
+        const el = document.getElementById("card-month");
+        if (el) {
+          el.focus();
+          try { el.showPicker(); } catch {}
+        }
+      } }, "今の入力の月を変えて登録する"),
+      h("div", { style: { marginTop: "6px", fontSize: "11px" } }, editCardId ? "記録済みの方を開くと、今の変更は保存されません。" : "記録済みの方を開くと、今の入力は破棄されます。"));
+  })(), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: "8px"
