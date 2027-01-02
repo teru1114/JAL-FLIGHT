@@ -2287,6 +2287,26 @@ function SimpleBars({ bars, lines = [] }) {
       top !== 0 && h("text", { x: x + 10, y: y(top) - 3, fontSize: top >= 10000 ? 7.5 : 9, textAnchor: "middle", fill: "#333" }, top.toLocaleString()),
       h("text", { x: x + 10, y: 184, fontSize: 9, textAnchor: "middle", fill: "#78909c" }, `${i + 1}月`)); }));
 }
+// 全期間を横スクロールで見る棒グラフ。anchor（選択中の年の最後の月）が右端に来る位置で開く
+function ScrollBars({ bars, anchor, resetKey }) {
+  const h = React.createElement;
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollLeft = Math.max(0, (anchor + 1) / bars.length * el.scrollWidth - el.clientWidth);
+  }, [anchor, resetKey, bars.length]);
+  const max = Math.max(1, ...bars.map(b => b.v)) * 1.1;
+  const y = v => 170 - Math.max(0, v) / max * 160;
+  const W = Math.max(12, bars.length) * 30;
+  return h("div", { ref, style: { overflowX: "auto", WebkitOverflowScrolling: "touch", overscrollBehaviorX: "contain" } },
+    h("svg", { viewBox: `0 0 ${W} 200`, style: { width: `${Math.max(12, bars.length) / 12 * 100}%`, display: "block" } },
+      bars.map((b, i) => { const x = i * 30 + 5, [yr, mo] = b.month.split("-"); return h("g", { key: b.month },
+        Number(mo) === 1 && i > 0 && h("line", { x1: i * 30, x2: i * 30, y1: 0, y2: 198, stroke: "#cfd8dc" }),
+        b.v > 0 && h("rect", { x, width: 20, y: y(b.v), height: 170 - y(b.v), fill: b.color }),
+        b.v !== 0 && h("text", { x: x + 10, y: y(b.v) - 3, fontSize: b.v >= 10000 ? 7.5 : 9, textAnchor: "middle", fill: "#333" }, b.v.toLocaleString()),
+        h("text", { x: x + 10, y: 184, fontSize: 9, textAnchor: "middle", fill: "#78909c" }, `${Number(mo)}月`),
+        (i === 0 || Number(mo) === 1) && h("text", { x: x + 10, y: 196, fontSize: 9, fontWeight: 700, textAnchor: "middle", fill: "#455a64" }, `${yr}年`)); })));
+}
 const STATUS_COLORS = ["#8d5a3b", "#d50000", "#1565c0", "#f9c800", "#111111", "#2e7d32"]; // なし・クリスタル・サファイア・プレミア・ダイヤ・JGC
 const statusRank = (fop, n) => fop >= 100000 || n >= 120 && fop >= 35000 ? 4 : fop >= 80000 || n >= 80 && fop >= 25000 ? 3 : fop >= 50000 || n >= 50 && fop >= 15000 ? 2 : fop >= 30000 || n >= 30 && fop >= 10000 ? 1 : 0;
 const modeChip = (on, label, click) => React.createElement("button", { key: label, type: "button", onClick: click, style: { border: "1.5px solid #455a64", background: on ? "#455a64" : "#fff", color: on ? "#fff" : "#455a64", borderRadius: "14px", padding: "4px 12px", fontSize: "12px", fontWeight: 600 } }, label);
@@ -6005,23 +6025,35 @@ const yearAnaPayTotal = yearCards.filter(isDeposit).reduce((s, c) => s + amt(c),
     flyRow({ marginBottom: "6px" }, modeChip(!isCum, "月別", () => setFlySpan("month")), modeChip(isCum, "累積", () => setFlySpan("cum"))),
     React.createElement(SimpleBars, { bars: flyBars, lines: flyLines }),
     React.createElement("div", { style: { fontSize: "10px", color: "#78909c" } }, isCount ? "薄い色は予定の搭乗です。回数での基準：クリスタル30回（+1万FOP）・サファイア50回（+1.5万）・プレミア80回（+2.5万）・ダイヤ120回（+3.5万）" : "実績分のFOPです（1〜12月）。2027年からJGCプレミアはJMBプレミアに名称変更"));
-  const prevYear = String(Number(currentYear) - 1);
-  const last = [prevYear, String(Number(currentYear) - 2)].map(y => statusRank(...running(monthStats(y))[11]));
-  const monthRank = i => Math.max(statusRank(...cum[i]), last[0], i < 3 ? last[1] : 0);
+  const yearColors = {};
+  // その年の月ごとのステータス色の判定材料（前年・前々年の実績を引き継ぐ）
+  const rankOf = (yr, i) => {
+    if (!yearColors[yr]) {
+      const c = running(monthStats(yr));
+      const last = [1, 2].map(n => statusRank(...running(monthStats(String(Number(yr) - n)))[11]));
+      yearColors[yr] = c.map((v, k) => Math.max(statusRank(...v), last[0], k < 3 ? last[1] : 0));
+    }
+    return yearColors[yr][i];
+  };
   // JGCはLSP1,500（Three Star）以上。FLY ONステータスがあればそちらを優先
   const lspUpTo = d => allFlights.filter(f => f.date && f.date <= d && !isEstFlight(f)).reduce((t, f) => t + lspOf(f), 0) + allLspList.filter(b => b.date && b.date <= d && !isEstLsp(b)).reduce((t, b) => t + (Number(b.lsp) || 0), 0);
   const airGain = mileWho === "jal" ? isMile : isAnaMile;
   const airList = cardList.filter(c => airGain(c) && mileMap.has(c.id)).sort((a, b) => a.month.localeCompare(b.month) || (a.date || "").localeCompare(b.date || ""));
-  const mileBars = Array.from({ length: 12 }, (_, i) => {
-    const m = `${currentYear}-${String(i + 1).padStart(2, "0")}`;
+  // 最初の記録の年の1月から、今月（または最後の記録の月）まで
+  const firstMonth = airList.length ? airList[0].month : `${currentYear}-01`;
+  const lastMonth = [nowMonth, airList.length ? airList[airList.length - 1].month : ""].sort().pop();
+  const mileBars = [];
+  for (let yr = Number(firstMonth.slice(0, 4)), mo = 1; `${yr}-${String(mo).padStart(2, "0")}` <= lastMonth; mo === 12 ? (yr++, mo = 1) : mo++) {
+    const m = `${yr}-${String(mo).padStart(2, "0")}`;
     const upto = airList.filter(c => c.month <= m).pop();
-    const v = mileKind === "bal" ? (m <= nowMonth && upto ? mileMap.get(upto.id).bal || 0 : 0) : airList.filter(c => c.month === m).reduce((t, c) => t + (mileMap.get(c.id).gain || 0), 0);
-    return { v, color: mileWho === "jal" ? STATUS_COLORS[monthRank(i) || (lspUpTo(`${currentYear}-${String(i + 1).padStart(2, "0")}-31`) >= 1500 ? 5 : 0)] : "#13448f" };
-  });
+    const v = mileKind === "bal" ? (upto ? mileMap.get(upto.id).bal || 0 : 0) : airList.filter(c => c.month === m).reduce((t, c) => t + (mileMap.get(c.id).gain || 0), 0);
+    mileBars.push({ month: m, v, color: mileWho === "jal" ? STATUS_COLORS[rankOf(String(yr), mo - 1) || (lspUpTo(`${m}-31`) >= 1500 ? 5 : 0)] : "#13448f" });
+  }
+  const anchor = Math.max(0, mileBars.filter(b => b.month <= `${currentYear}-12`).length - 1);
   const mileChart = React.createElement("div", { style: chartBox },
-    React.createElement("div", { style: { fontSize: "13px", fontWeight: 700 } }, `${currentYear}年 ${mileWho === "jal" ? "JAL" : "ANA"}${mileKind === "bal" ? "月末マイル残高" : "マイル月間獲得"}`),
+    React.createElement("div", { style: { fontSize: "13px", fontWeight: 700 } }, `${mileWho === "jal" ? "JAL" : "ANA"}${mileKind === "bal" ? "月末マイル残高" : "マイル月間獲得"}（左右にスワイプ）`),
     React.createElement("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap", justifyContent: "flex-end", margin: "6px 0" } }, modeChip(mileWho === "jal", "JAL", () => setMileWho("jal")), modeChip(mileWho === "ana", "ANA", () => setMileWho("ana"))), React.createElement("div", { style: { display: "flex", gap: "5px", justifyContent: "flex-end", marginBottom: "6px" } }, modeChip(mileKind === "bal", "月末残高", () => setMileKind("bal")), modeChip(mileKind === "gain", "月間獲得", () => setMileKind("gain"))),
-    React.createElement(SimpleBars, { bars: mileBars }),
+    React.createElement(ScrollBars, { bars: mileBars, anchor, resetKey: `${currentYear}|${mileWho}|${mileKind}` }),
     mileWho === "jal" && React.createElement("div", { style: { fontSize: "10px", color: "#78909c" } }, [["ステータスなし", 0], ["JGC", 5], ["クリスタル", 1], ["サファイア", 2], ["プレミア", 3], ["ダイヤモンド", 4]].map(([t, i]) => React.createElement("span", { key: t, style: { marginRight: "8px" } }, React.createElement("span", { style: { color: STATUS_COLORS[i] } }, "■ "), t))));
   // ===== 収支シート =====
   const balanceSheet = hasCards ? /*#__PURE__*/React.createElement("div", {
