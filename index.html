@@ -2901,6 +2901,7 @@ function App() {
   const [cardList, setCardList] = useState([]);
   const [cardForm, setCardForm] = useState(emptyCard);
   const [editCardId, setEditCardId] = useState(null);
+  const [dupAsk, setDupAsk] = useState("");
   const [showCardForm, setShowCardForm] = useState(false);
   const [confirmCardId, setConfirmCardId] = useState(null);
   const [cardChartSel, setCardChartSel] = useState("JAL");
@@ -3725,7 +3726,6 @@ function App() {
   const anaPrevDec16 = cardForm.method === "ANA Pay" && !editCardId && /-01$/.test(cardForm.month) ? cardList.find(c => c.id === `anapay-dec16-${anaDecYear - 1}`) : null;
   const cardFormValid = !(isMileGain(cardForm) && String(cardForm.amount ?? "") === "") && !(isUse(cardForm) && cardForm.canceled && !cardForm.cancelDate) && (anaDec ? anaDecValid : cardFormMonthly ? !!cardForm.month : !!cardForm.date);
   // クレカ（カード・種別ごと）とJAL・ANAマイル残高は月1件。重複したら登録せずに選んでもらう
-  const [dupAsk, setDupAsk] = useState("");
   const dupKeyOf = c => c.method === "クレカ" ? [c.method, c.month, c.card, c.type].join("|") : isMileGain(c) ? [c.method, c.month].join("|") : "";
   const dupKey = dupKeyOf(cardForm);
   const dupOrig = editCardId ? cardList.find(c => c.id === editCardId) : null;
